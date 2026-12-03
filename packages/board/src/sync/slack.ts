@@ -911,10 +911,9 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
         for (const link of links) if (removed.some((before) => before.url === link.url)) link.previewRemoved = true
         const thread = `${key}:${event.channel}:${inner.thread_ts ?? inner.ts}`
         return [{
-          // A removal is its own event each time, by Slack's stamp for it: a preview can come back and go again.
-          dedupe: removed.length
-            ? `unfurl-removed:${thread}|${inner.ts}|${event.event_ts ?? removed.map((link) => link.message).join(',')}`
-            : `unfurl:${thread}|${inner.ts}|${unfurled.map((link) => link.message).join(',')}`,
+          // Each change is its own event, by Slack's stamp for it, the same on its retries: a preview
+          // can go and come back, and the one that comes back says what the first did.
+          dedupe: `unfurl:${thread}|${inner.ts}|${event.event_ts ?? `${unfurled.map((link) => link.message).join(',')}|${removed.map((link) => link.message).join(',')}`}`,
           raw: event,
           event: {
             kind: 'edited', channel: `${key}:${event.channel}`, thread, subthread: null, message: inner.ts,

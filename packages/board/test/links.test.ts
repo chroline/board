@@ -335,6 +335,37 @@ describe('slack message links', () => {
     await vi.waitFor(async () => expect((await linker()).links).toEqual([{ url: permalink('C9'), message: null, unavailable: null, snapshot: expect.objectContaining({ author: 'Ada', text: 'deploys are down' }) }]))
   })
 
+  it('shows a preview again when Slack does, after one that came a moment late was removed', async () => {
+    const { board, webhook } = setup({ replies: vi.fn(async () => { throw Object.assign(new Error('An API error occurred: not_in_channel'), { data: { error: 'not_in_channel' } }) }), info: joined })
+    const julian = caller(board.fetch, await personToken())
+    const id = '1791322999.000032'
+    const text = `see <${permalink('C9')}>`
+    const unfurl = { is_msg_unfurl: true, channel_id: 'C9', ts: TS, author_name: 'Ada', text: 'deploys are down' }
+    const shown = async () => (await messages(julian))[0]?.links.map((link) => link.snapshot?.text ?? link.unavailable)
+    // Slack's change that adds the preview, and the one that takes it away: each with its own stamp, as Slack sends them.
+    const changed = (event_ts: string, now: unknown[], before: unknown[]) => ({ type: 'event_callback', event: {
+      type: 'message', subtype: 'message_changed', channel: 'C1', event_ts,
+      message: { type: 'message', ts: id, user: 'U_JB', text, ...(now.length ? { attachments: now } : {}) },
+      previous_message: { type: 'message', ts: id, user: 'U_JB', text, ...(before.length ? { attachments: before } : {}) },
+    } })
+    await webhook(linking(id, permalink('C9')))
+    await vi.waitFor(async () => expect(await shown()).toEqual(['not_in_channel']))
+    await webhook(changed('1791323001.000001', [unfurl], []))
+    await vi.waitFor(async () => expect(await shown()).toEqual(['deploys are down']))
+    await webhook(changed('1791323002.000001', [], [unfurl]))
+    await vi.waitFor(async () => expect(await shown()).toEqual(['preview_removed']))
+    // The same preview as the first time, in a new change: not a retry of the first.
+    const again = changed('1791323003.000001', [unfurl], [])
+    await webhook(again)
+    await vi.waitFor(async () => expect(await shown()).toEqual(['deploys are down']))
+    // Its retry changes nothing, and the next removal still lands.
+    await webhook(again)
+    await webhook(changed('1791323004.000001', [], [unfurl]))
+    await vi.waitFor(async () => expect(await shown()).toEqual(['preview_removed']))
+    const events = (await julian('GET', '/events?channel=firehose&after=0')).body.events as { type: string }[]
+    expect(events.map((e) => e.type)).toEqual(['message.posted', 'message.linked', 'message.linked', 'message.linked', 'message.linked'])
+  })
+
   it('keeps the previews that stay when one is removed', async () => {
     const { board, webhook } = setup({ replies: vi.fn(async () => ({ messages: [] })), info: joined })
     const julian = caller(board.fetch, await personToken())
