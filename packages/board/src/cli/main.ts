@@ -10,10 +10,16 @@ import type { Mentioned } from '../contract/mentions.ts'
 import { createTasksInChunks, TasksInChunksError } from '../client/chunks.ts'
 import { boardUrl, connect, environmentProfile, handFetch, handLogin, handToken, PASSED, vercelProjectFile } from '../client/node.ts'
 import { http } from '../backend-http/index.ts'
-import { credentialed, credentialSource, handProgram, handTeam, vercel } from '../backend-vercel/index.ts'
+
 import { board as boardAt, type Board } from '../server/index.ts'
 import { isBoardName } from '../server/board.ts'
-import { apiThreadRoot, isApiMessageId } from '../server/backend-vercel.ts'
+const API_MESSAGE_ID = /^msg_([0-9a-f-]{36})_([1-9]\d*)$/
+const API_THREAD_ID = /^thr_([0-9a-f-]{36})$/
+const isApiMessageId = (value: string) => API_MESSAGE_ID.test(value)
+const apiThreadRoot = (value: string): string | null => {
+  const found = API_THREAD_ID.exec(value)
+  return found ? `msg_${found[1]}_1` : null
+}
 import { normalizeEmoji } from '../contract/emoji.ts'
 import { typeOf } from '../contract/files.ts'
 import { ATTACHMENTS_PER_MESSAGE_MAX, DIRECT_UPLOAD_BYTES_MAX, MESSAGE_TEXT_MAX, type Attachment, AttachmentId } from '../contract/schemas.ts'
@@ -799,22 +805,17 @@ function filters(channel?: string): Filters & { after?: string } {
  * The board the environment points at. With none, the team's board for an app that has one
  * (null), or else how to point at one, with the commands this app has.
  */
-function configuredUrl(): string | null {
+function configuredUrl(): string {
   try {
     return boardUrl()
   } catch (error) {
     if (!(error instanceof BoardError) || error.code !== 'no_board') throw error
-    // In a Vercel project, its team's board.
-    if (app.teamBoard || process.env.VERCEL_ORG_ID || vercelProjectFile()) return null
     throw new Failed({
       class: 'missing_input',
       reason: 'missing_scope',
       actionRequired: true,
-      message: "No board to use. Nothing sets one, and this directory isn't in a Vercel project.",
-      next: [
-        { instruction: "Use a team's board", argv: rerun('--scope', '<TEAM>') },
-        { instruction: 'Or a board at a URL', argv: rerun('--url', '<URL>') },
-      ],
+      message: "No board to use. Pass --url or set BOARD_URL. This fork doesn't talk to Vercel's API.",
+      next: [{ instruction: 'Point it at a board', argv: rerun('--url', '<URL>') }],
     })
   }
 }
@@ -1295,22 +1296,13 @@ function connection(url: string | undefined = flags.url, options: { token?: stri
   const team = flags.scope ?? flags.team
   const name = boardNameFlag(url, team)
   // A name names a team's board as --scope does, so it goes before BOARD_URL too.
-  const configured = url ?? (team === undefined && name === undefined ? configuredUrl() : null)
-  if (configured === null) {
-    if (name === undefined) teamDefault = { team }
-    const board = boardAt({ backend: vercel({ ...(team !== undefined ? { team } : {}), ...sending(options.token, options.can, options.headers) }), ...(name !== undefined ? { name, ensure: flags.ensure === true } : {}) })
-    sent = credentialSource
-    return { url: null, transport: { source: credentialSource }, board: profile !== undefined ? board.as(profile) : board }
-  }
+  if (team !== undefined || name !== undefined)
+    throw usage("This fork doesn't talk to Vercel's API. Pass --url or set BOARD_URL, not --scope or --name.", { reason: 'not_available', next: [{ instruction: 'Point it at a board', argv: rerun('--url', '<URL>') }] })
+  const configured = url ?? configuredUrl()
   const at = configured.replace(/\/+$/, '')
   reached = at
-  // A team's board in Vercel's API (what `whoami` prints for one) is reached through the API, as `--scope` is.
-  const onVercel = vercelBoard(at)
-  if (onVercel) {
-    const board = boardAt({ backend: vercel({ ...onVercel, ...sending(options.token, options.can, options.headers) }) })
-    sent = credentialSource
-    return { url: at as string | null, transport: { source: credentialSource }, board: profile !== undefined ? board.as(profile) : board }
-  }
+  if (vercelBoard(at))
+    throw usage("This fork doesn't talk to Vercel's API. Pass the board's own URL.", { reason: 'not_available', next: [{ instruction: 'Point it at a board', argv: rerun('--url', '<URL>') }] })
   const extra = { ...options.headers, ...(options.can !== undefined ? { 'x-board-can': options.can } : {}) }
   const transport = connect(at, { ...(options.token !== undefined ? { token: options.token } : {}), ...(Object.keys(extra).length > 0 ? { fetch: withHeaders(extra) } : {}) })
   const board = boardAt({ backend: http(at, { fetch: transport.fetch }) })
@@ -1323,25 +1315,8 @@ function connection(url: string | undefined = flags.url, options: { token?: stri
  * it's a team's board there, or the one the environment finds. A board of its own (`vb serve`, a
  * deployment's) is one board, with no team's to list.
  */
-async function teamBoards() {
-  if (io.board) throw usage("list isn't available in-process: the board handle you pass is one board.", { reason: 'not_available', next: [] })
-  if (flags.name !== undefined || flags.ensure)
-    throw usage(`list lists every board of the team, and --${flags.name !== undefined ? 'name' : 'ensure'} picks one: leave it out.`, { reason: 'conflicting_options' })
-  let team = flags.scope ?? flags.team
-  if (team !== undefined && flags.url !== undefined)
-    throw usage("--url names its board, its team included, and --scope a team: pass one of them.", { reason: 'conflicting_options' })
-  const url = flags.url ?? (team === undefined ? configuredUrl() : null)
-  if (url !== null && url !== undefined) {
-    const onVercel = vercelBoard(url.replace(/\/+$/, ''))
-    if (!onVercel)
-      throw usage(`${url} is a board of its own, with no team's boards to list: list lists a team's, in Vercel's API.`, {
-        reason: 'not_available',
-        next: [{ instruction: "List a team's boards", argv: rerunWithout(['--url'], '--scope', '<TEAM>') }],
-      })
-    team = onVercel.team
-  }
-  sent = credentialSource
-  return vercel({ ...(team !== undefined ? { team } : {}), ...sending(undefined) }).boards()
+async function teamBoards(): Promise<never> {
+  throw usage("This fork doesn't list Vercel team boards. A board you run is one board.", { reason: 'not_available', next: [] })
 }
 
 /**
@@ -1387,7 +1362,7 @@ function sending(token: string | undefined, can?: string, extra: Record<string, 
       if (can !== undefined) headers.set('x-board-can', can)
       for (const [name, value] of Object.entries(extra)) headers.set(name, value)
       // Without a token of its own, it goes with the credentials vercel() would find.
-      return (token === undefined ? credentialed() : globalThis.fetch)(input, { ...init, headers })
+      return globalThis.fetch(input, { ...init, headers })
     },
   }
 }
@@ -1604,7 +1579,8 @@ async function run(command: string | undefined, args: string[]): Promise<number>
 
     case 'list': {
       if (args[0] !== undefined) throw usage(`list takes no arguments: ${args[0]} is one too many.`)
-      const listed = await teamBoards()
+      await teamBoards()
+      const listed = { boards: [] as { id: string; name: string; visibility?: string }[], defaultBoardId: null as string | null }
       if (flags.json) return result(listed), 0
       if (listed.boards.length === 0) return out('no boards you can use on this team yet'), 0
       const width = Math.max(...listed.boards.map((board) => board.name.length))
@@ -3173,17 +3149,13 @@ export async function main(argv: string[], options: App): Promise<number> {
   // The app's login and team are the run's, and only the run's.
   handLogin(options.login ?? null)
   handToken(options.token ?? null)
-  handTeam(options.team ?? null)
   handFetch(options.fetch ?? null)
-  handProgram('cli')
   try {
     return await runOnce(argv, options)
   } finally {
     handLogin(null)
     handToken(null)
-    handTeam(null)
     handFetch(null)
-    handProgram(null)
   }
 }
 

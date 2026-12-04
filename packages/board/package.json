@@ -68,14 +68,7 @@
       "types": "./dist/backend-postgres.d.mts",
       "default": "./dist/backend-postgres.mjs"
     },
-    "./backend-postgres/blob-vercel": {
-      "types": "./dist/backend-postgres/blob-vercel.d.mts",
-      "default": "./dist/backend-postgres/blob-vercel.mjs"
-    },
-    "./backend-postgres/scheduler-vercel": {
-      "types": "./dist/backend-postgres/scheduler-vercel.d.mts",
-      "default": "./dist/backend-postgres/scheduler-vercel.mjs"
-    },
+
     "./sync": {
       "types": "./dist/sync.d.mts",
       "default": "./dist/sync.mjs"
@@ -108,7 +101,7 @@
   "dependencies": {
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
-    "@vercel/oidc": "^3.8.9",
+
     "jose": "^6.2.12",
     "zod": "^4.6.5"
   },
@@ -116,9 +109,7 @@
     "@chat-adapter/github": "^4.41.1",
     "@chat-adapter/linear": "^4.41.1",
     "@chat-adapter/slack": "^4.41.1",
-    "@vercel/blob": "^2.8.0",
-    "@vercel/connect": "^2.3.4",
-    "@vercel/queue": "*",
+
     "chat": "^4.41.1",
     "pg": "^8.11.0"
   },
@@ -136,8 +127,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@ui-sdk/react": "0.1.0-beta.23",
-    "@vercel/blob": "^2.9.0",
-    "@vercel/connect": "^2.3.4",
+
     "ai": "^7.0.130",
     "ajv": "8.17.1",
     "ajv-formats": "2.1.1",
@@ -169,15 +159,7 @@
     "@chat-adapter/slack": {
       "optional": true
     },
-    "@vercel/blob": {
-      "optional": true
-    },
-    "@vercel/connect": {
-      "optional": true
-    },
-    "@vercel/queue": {
-      "optional": true
-    },
+
     "chat": {
       "optional": true
     },

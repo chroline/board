@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { envelope, eventSchema } from './events.ts'
 import { UnreadableError, type ProviderDelivery, type ProviderPost, type ReceivedEvent, type ResolvedTarget, type SyncContext } from './provider.ts'
 import { createLinearAdapter } from '@chat-adapter/linear'
-import { connectLinearAdapter } from '@vercel/connect/chat'
+
 import { channels, type SyncFn, type SyncUnit } from './fn.ts'
 import { slug, tagOf } from './tags.ts'
 import type { SourceMessage, SourceRead } from '../api/routes.ts'
@@ -214,9 +214,8 @@ export class LinearProvider extends ChatSyncProvider<LinearEvent> {
   private readonly teamIds = new Map<string, string>()
 
   constructor(given: LinearOptions, sync: SyncFn<LinearEvent>) {
-    const adapter = (typeof given.adapter === 'string'
-      ? createLinearAdapter({ ...connectLinearAdapter(given.adapter), mode: 'comments' })
-      : given.adapter) as unknown as LinearAdapter
+    if (typeof given.adapter === 'string') throw new Error(`Vercel Connect isn't in this fork. Pass a Linear adapter, not ${given.adapter}.`)
+    const adapter = given.adapter as unknown as LinearAdapter
     super({
       platform: 'linear',
       adapter,

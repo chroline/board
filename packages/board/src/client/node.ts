@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { decodeJwt } from 'jose'
-import { exchangeVercelOidcToken, getVercelOidcToken, getVercelToken } from '@vercel/oidc'
+
 import type { Discovery } from '../api/routes.ts'
 import { BoardError, type ProfileOption, type Resolvable } from './client.ts'
 
@@ -200,8 +200,12 @@ export const appLogin = () => passed !== null || handed !== null
  * Your Vercel login: what the CLI that runs board's hands it, as `vercel board` does (the token
  * it was passed, its `login`, or `VERCEL_AUTH_TOKEN`), or else what `vercel login` saved.
  */
-export const vercelLogin = () =>
-  passed !== null ? Promise.resolve(passed) : handed ? handed() : process.env.VERCEL_AUTH_TOKEN ? Promise.resolve(process.env.VERCEL_AUTH_TOKEN) : getVercelToken()
+export const vercelLogin = () => {
+  if (passed !== null) return Promise.resolve(passed)
+  if (handed) return handed()
+  if (process.env.VERCEL_AUTH_TOKEN) return Promise.resolve(process.env.VERCEL_AUTH_TOKEN)
+  return Promise.reject(new BoardError('not_logged_in', "This fork doesn't use a Vercel login. Pass a token, or use the board vb serve left.", 0))
+}
 
 /**
  * A handed login's token, which its tokens for boards are cached by: null for `vercel login`'s own. One
@@ -218,7 +222,7 @@ async function handedToken(): Promise<string | null> {
 }
 
 /** The login to call Vercel's API with: a handed one, or `vercel login`'s, or none it can read (the keychain's). */
-const apiLogin = async (handed: string | null) => handed ?? (await getVercelToken().catch(() => null))
+const apiLogin = async (handed: string | null) => handed
 
 /**
  * A person's token: their Vercel CLI login mints a development token for the
@@ -226,40 +230,8 @@ const apiLogin = async (handed: string | null) => handed ?? (await getVercelToke
  * board's URL. Cached on disk for its 12-hour life. For a board whose discovery
  * names a project: one that names none has no token for a login to mint.
  */
-async function personToken(audience: string, discovery: Discovery): Promise<Cached> {
-  const login = await handedToken()
-  const cached = await readCache(audience, login)
-  if (cached) return cached
-
-  const authToken = await apiLogin(login)
-  const project = await boardProject(audience, discovery, authToken)
-  let development: string
-  try {
-    if (!authToken) throw new Error('no Vercel CLI credentials file')
-    const response = await asYou(
-      `https://api.vercel.com/v1/projects/${project.id}/token?source=board${project.team ? `&teamId=${project.team}` : ''}`,
-      { method: 'POST' },
-      authToken,
-    )
-    if (response.status === 403 || response.status === 404)
-      throw new BoardError(
-        'no_access',
-        "Your Vercel account can't access this board's project.",
-        response.status,
-        { hint: "Ask someone on the project's team for access to it." },
-      )
-    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`)
-    development = ((await response.json()) as { token: string }).token
-  } catch (error) {
-    // The `vercel` on PATH mints as `vercel login`'s account, not a handed login's.
-    if (error instanceof BoardError || login) throw error
-    development = await tokenFromVercelCli(project)
-  }
-
-  const token = await exchangeVercelOidcToken({ token: development, audience })
-  const fresh: Cached = { token, expiresAt: expiry(token) }
-  await writeCache(audience, login, fresh).catch(() => {})
-  return fresh
+async function personToken(audience: string, _discovery: Discovery): Promise<Cached> {
+  throw new BoardError('not_logged_in', `This fork doesn't mint a Vercel token for ${audience}.`, 0)
 }
 
 /**
@@ -424,14 +396,8 @@ export function connect(
       source = 'GitHub Actions OIDC'
       return { token, expiresAt: expiry(token) }
     }
-    if (process.env.VERCEL === '1') {
-      const token = await hostedToken(url)
-      source = 'Vercel OIDC'
-      return { token, expiresAt: expiry(token) }
-    }
-    // No project, no token a login could mint: the request goes as it is, for the board to say whose it is.
-    if (!discovered.project_id) return { token: null, expiresAt: Date.now() + 5 * 60_000 }
-    return asPerson(discovered, 'vercel login')
+    // No Vercel login and no Vercel OIDC. A board with no token of its own is asked as-is.
+    return { token: null, expiresAt: Date.now() + 5 * 60_000 }
   }
   const token = async () => {
     // One handed over is asked again each time: a function returns a fresh one.
@@ -504,16 +470,7 @@ class Moved extends Error {
  * board, for Deployment Protection's Trusted Sources. Its `cause` says why it couldn't.
  */
 async function hostedToken(url: string): Promise<string> {
-  try {
-    return await getVercelOidcToken({ audience: url })
-  } catch (cause) {
-    throw Object.assign(
-      new BoardError('no_token', `This deployment can't get a Vercel OIDC token for ${url}.`, 0, {
-        hint: "Enable OIDC on its project, or pass a token (BOARD_TOKEN), and add its project to the board project's Deployment Protection Trusted Sources.",
-      }),
-      { cause },
-    )
-  }
+  throw new BoardError('no_token', `This fork doesn't use a Vercel OIDC token for ${url}. Pass BOARD_TOKEN.`, 0)
 }
 
 /** A host this deployment answers on, as Vercel's system variables name them (bare hosts). */
@@ -529,19 +486,8 @@ const ownHost = (host: string) =>
  * Sources. Never a person's login or `VERCEL_TOKEN`: what a policy holds, its sandbox can use.
  */
 export async function sandboxHeaders(url: string, audience: string | null, token?: string): Promise<Record<string, string>> {
-  const oidc = async () => {
-    try {
-      return await getVercelOidcToken(audience === null ? undefined : { audience })
-    } catch (cause) {
-      throw Object.assign(
-        new BoardError('no_token', `There's no Vercel OIDC token here to hand a sandbox for ${url}.`, 0, {
-          hint: 'Run it in a Vercel deployment with OIDC, or pass the credential: sandboxPolicy({ token }).',
-        }),
-        { cause },
-      )
-    }
-  }
-  const credential = token ?? (await oidc())
+  if (!token) throw new BoardError('no_token', `There's no token to hand a sandbox for ${url}. Pass sandboxPolicy({ token }).`, 0)
+  const credential = token
   const headers: Record<string, string> = { authorization: `Bearer ${credential}` }
   if (audience === null) return headers
   const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
@@ -610,34 +556,7 @@ function guarded(url: string, doFetch: typeof fetch, suppliedToken?: Resolvable<
     } catch (error) {
       if (!(error instanceof Wall)) throw error
     }
-    // The cached secret (or none) didn't get through: ask Vercel, once per client.
-    looked ??= projectBypass(url, host, doFetch).then(
-      async (found) => {
-        await writeBypass(host, found.secret).catch(() => {})
-        return found
-      },
-      (error: unknown) => {
-        // A failed lookup isn't kept: the next request asks Vercel again.
-        looked = undefined
-        throw error
-      },
-    )
-    const { secret: found, created } = await looked
-    secret = Promise.resolve(found)
-    try {
-      return await through(doFetch, input, init, found).catch(async (error) => {
-        if (!(error instanceof Wall) || !created) throw error
-        // Like `vercel curl`: a new secret takes a moment to reach the edge.
-        await new Promise((resolve) => setTimeout(resolve, 1000))
-        return through(doFetch, input, init, found)
-      })
-    } catch (error) {
-      throw error instanceof Wall
-        ? new BoardError('protected', `${url} is behind Vercel Deployment Protection, and its project's automation bypass didn't get through.`, error.status, {
-            hint: `Set VERCEL_AUTOMATION_BYPASS_SECRET (${WHERE}).`,
-          })
-        : error
-    }
+    throw new BoardError('protected', `${url} is behind Vercel Deployment Protection. This fork doesn't ask Vercel for a bypass.`, 401)
   }
 }
 

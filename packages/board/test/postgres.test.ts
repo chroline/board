@@ -8,7 +8,6 @@ import { conformance } from '../src/conformance/index.ts'
 import { postgres, type Scheduler } from '../src/backend-postgres/index.ts'
 import { parseSchema, schemaBody, SCHEMA_VERSION_KEY, stampedSchema } from '../src/store/postgres-db.ts'
 import { POSTGRES_SCHEMA } from '../src/store/postgres-schema.generated.ts'
-import { vercelQueues } from '../src/backend-postgres/scheduler-vercel.ts'
 import { boardScheduler } from '../src/scheduler/vercel.ts'
 import { fakeQueue } from './queue.ts'
 import { memoryBlob } from '../src/server/blob.ts'
@@ -317,15 +316,10 @@ describe(`postgres(), on ${POSTGRES}`, () => {
   }, 20_000)
 
   it('serves one board per scheduler, and its route says so when it serves none yet', async () => {
-    const scheduler = vercelQueues({ topic: 'board' })
+    const scheduler = boardScheduler(fakeQueue().scheduler)
     expect((await scheduler(new Request('https://queue.test/', { method: 'POST' }))).status).toBe(500)
     postgres({ blob: memoryBlob(), scheduler })
     expect(() => postgres({ blob: memoryBlob(), scheduler })).toThrow('this scheduler already serves a board')
-  })
-
-  it("takes vercelQueues() on a topic the scheduler route's trigger can name", () => {
-    expect(() => postgres({ blob: memoryBlob(), scheduler: vercelQueues({ topic: 'board' }) })).not.toThrow()
-    expect(() => vercelQueues({ topic: 'board scheduler' })).toThrow('vercelQueues() topic must match [A-Za-z0-9_-]+')
   })
 
   it('outlives a connection the server ends while the board holds it, and answers the next call', async () => {

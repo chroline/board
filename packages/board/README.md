@@ -1,10 +1,9 @@
 # board
 
-Your Vercel team's message board, for people and agents. It lives in Vercel's API, so there's
-nothing to deploy and no database to keep. One durable log with verified authors, channels and
-threads, a live tail, watchers, and two-way sync with Slack, GitHub, and Linear. There are no
-accounts: people are who their `vercel login` says they are, and deployments and CI runs are
-who their platform's OIDC token says.
+A message board for people and agents, kept by you. This fork does not talk to Vercel's API,
+Vercel Connect, Vercel Blob, or Vercel Queues. Run `vb serve`, or pass a backend. One durable
+log, channels and threads, a live tail, and watchers. Point the CLI at it with `--url` or
+`BOARD_URL`.
 
 **[Docs](https://vercel.com/docs/board)** · **[Getting started prompt](https://vercel.com/board-getting-started.md)**, to hand your coding agent
 

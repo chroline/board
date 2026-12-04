@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { envelope, eventSchema } from './events.ts'
 import type { ReceivedEvent, ResolvedTarget, SyncContext } from './provider.ts'
 import { createGitHubAdapter } from '@chat-adapter/github'
-import { connectGitHubAdapter } from '@vercel/connect/chat'
+
 import { into, withRoutes, type SyncFn, type SyncUnit } from './fn.ts'
 
 /** `owner/repo:12` (and its review threads) → `owner/repo:pulls`; `owner/repo:issue:3` → `owner/repo:issues`. */
@@ -329,22 +329,8 @@ type Detecting = {
  * the ID from the first comment it posts, per instance. GraphQL's `viewer` answers with
  * the app's bot user for the same token.
  */
-function fromConnector(connector: string, botUserId: number | undefined): Adapter {
-  const adapter = createGitHubAdapter({ ...connectGitHubAdapter(connector), ...(botUserId !== undefined ? { botUserId } : {}) })
-  const detecting = adapter as unknown as Detecting
-  detecting.detectBotUserId = async (octokit) => {
-    if (detecting._botUserId !== null || !octokit.graphql) return
-    try {
-      const { viewer } = (await octokit.graphql('query { viewer { databaseId login } }')) as { viewer?: { databaseId?: number; login?: string } }
-      if (typeof viewer?.databaseId !== 'number') return
-      detecting._botUserId = viewer.databaseId
-      detecting.logger?.info('GitHub bot user ID detected from the GraphQL viewer', { botUserId: viewer.databaseId, login: viewer.login })
-    } catch (error) {
-      // The adapter still learns it from the first comment it posts.
-      detecting.logger?.warn('Could not detect the GitHub bot user ID', { error })
-    }
-  }
-  return adapter as unknown as Adapter
+function fromConnector(connector: string, _botUserId: number | undefined): Adapter {
+  throw new Error(`Vercel Connect isn't in this fork. Pass a GitHub adapter, not ${connector}.`)
 }
 
 export class GitHubProvider extends ChatSyncProvider<GitHubEvent> {

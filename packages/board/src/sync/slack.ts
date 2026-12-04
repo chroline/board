@@ -10,7 +10,7 @@ import { LINKS_PER_MESSAGE_MAX, MENTIONED_PER_MESSAGE_MAX, type ExternalLink } f
 import { extractMentions } from '../contract/mentions.ts'
 import { MESSAGE_TEXT_MAX } from '../contract/schemas.ts'
 import { createSlackAdapter } from '@chat-adapter/slack'
-import { connectSlackAdapter } from '@vercel/connect/chat'
+
 import type { SyncFn } from './fn.ts'
 import { deploymentsLayout, type SlackBlock, type SlackText } from './slack-deployments.ts'
 import type { VercelDeployment } from '../contract/bots.ts'
@@ -476,12 +476,8 @@ type SlackWithTokens = Adapter & { webClient?: SlackClient; withBotToken?<T>(tok
 const SLACK_CLIENT = { retryConfig: { retries: 3, factor: 2, minTimeout: 500, randomize: true }, timeout: 30_000 }
 
 /** A Slack adapter and its client, from one Vercel Connect connector. */
-function fromConnector(connector: string) {
-  const credentials = connectSlackAdapter(connector)
-  const adapter = createSlackAdapter({ ...credentials, webClientOptions: SLACK_CLIENT }) as unknown as SlackWithTokens
-  const botToken = credentials.botToken
-  const client = async () => adapter.withBotToken!(typeof botToken === 'function' ? await botToken() : botToken, () => adapter.webClient!)
-  return { adapter: adapter as Adapter, client }
+function fromConnector(connector: string): never {
+  throw new Error(`Vercel Connect isn't in this fork. Pass a Slack adapter, not ${connector}.`)
 }
 
 export class SlackProvider extends ChatSyncProvider<SlackEvent> {
@@ -489,8 +485,8 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
   private scopes: Promise<string[]> | undefined
 
   constructor(given: SlackOptions, sync: SyncFn<SlackEvent>) {
-    const connected = typeof given.adapter === 'string' ? fromConnector(given.adapter) : null
-    const options = connected ? { ...given, adapter: connected.adapter, client: given.client ?? connected.client } : { ...given, adapter: given.adapter as Adapter }
+    if (typeof given.adapter === 'string') fromConnector(given.adapter)
+    const options = { ...given, adapter: given.adapter as Adapter }
     let directClient: SlackClient | undefined
     if (!options.client) {
       try {
