@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -10,6 +11,8 @@ import { local } from '../server/local.ts'
 import { oidcTokens } from '../server/tokens.ts'
 import { board } from '../server/index.ts'
 import { hostCheckedBy } from '../server/board.ts'
+import type { BoardEventView } from '../api/routes.ts'
+import type { Watcher } from '../server/watcher.ts'
 import { tailscale, tailscaleLogin } from './tailscale.ts'
 
 export const DEFAULT_SERVE_PORT = 4100
@@ -83,7 +86,20 @@ async function carryOver(dir: string) {
  * proxy for: they're allowed like `hosts`, and a request for one with no token is the person
  * Tailscale says sent it (`tailscale()`).
  */
-export async function serveLocal(options: { dir: string; port?: number; handle?: string; hosts?: readonly string[]; tailscale?: readonly string[] }): Promise<LocalBoard> {
+export async function serveLocal(options: {
+  dir: string
+  port?: number
+  handle?: string
+  hosts?: readonly string[]
+  tailscale?: readonly string[]
+  /** Watchers to run in this process, as `board({ watch })`. What a custom host used to bolt on. */
+  watch?: Record<string, Watcher>
+  /**
+   * Run this file with node, and the task's ID, when a task is created or becomes ready.
+   * The same listener a custom host ran: once per task, including one already ready at startup.
+   */
+  onReady?: string
+}): Promise<LocalBoard> {
   const dir = resolve(options.dir)
   await mkdir(dir, { recursive: true, mode: 0o700 })
   quietSqliteWarning()
@@ -123,6 +139,15 @@ export async function serveLocal(options: { dir: string; port?: number; handle?:
   origin = `http://127.0.0.1:${port}`
   const url = `${origin}${MOUNT}`
   const tokens = oidcTokens({ local: { issuer: ISSUER, jwks } })
+  const watch = { ...options.watch }
+  const dispatch = options.onReady ? readyDispatcher(options.onReady, url) : null
+  if (dispatch) {
+    if (watch.ready) {
+      server.close()
+      throw new BoardError('watcher_taken', 'The ready watcher is the one --on-ready runs. Name yours something else.', 0)
+    }
+    watch.ready = dispatch.watcher
+  }
   const team = board(hostCheckedBy({
     // Its timers live in this process, which runs as long as the board does.
     backend,
@@ -133,6 +158,7 @@ export async function serveLocal(options: { dir: string; port?: number; handle?:
     // knows no URL of its own: its `url` is the in-process one, and `sandboxPolicy()` has none to
     // give. It only serves requests here: hand it nothing that needs either.
     basePath: MOUNT,
+    ...(Object.keys(watch).length ? { watch } : {}),
   }))
   try {
     // Opened now, so a directory it can't write says so before it serves.
@@ -142,6 +168,15 @@ export async function serveLocal(options: { dir: string; port?: number; handle?:
     throw error
   }
   handler = team.fetch
+  // A task already ready when this process started never matches a watcher, which starts at the head.
+  if (dispatch) {
+    void team.tasks
+      .list({ state: 'ready' })
+      .then((page) => {
+        for (const task of page.tasks) dispatch.run(task.message.id)
+      })
+      .catch((error: unknown) => console.error('on-ready catch-up failed', error instanceof Error ? error.message : error))
+  }
 
   const handle = options.handle ?? localHandle()
   const token = await new SignJWT({})
@@ -208,6 +243,39 @@ function quietSqliteWarning() {
     if (/SQLite is an experimental feature/.test(text)) return
     return (emit as (...args: unknown[]) => void).call(process, warning, ...rest)
   }) as typeof process.emitWarning
+}
+
+const READY_EVENTS = new Set(['task.created', 'task.ready', 'task.reopened', 'task.released', 'task.expired'])
+
+/** The task a ready-task listener should run, or null. Same check the coles-agent host used. */
+export function readyTaskId(event: BoardEventView): string | null {
+  if (!READY_EVENTS.has(event.type)) return null
+  const message = event.message
+  if (!message || message.re) return null
+  const state = message.labels['board.task']
+  if (state && state !== 'ready') return null
+  return message.id
+}
+
+/** Runs `file` once per ready task, with the task's ID, and `BOARD_URL` set. */
+function readyDispatcher(file: string, boardUrl: string) {
+  const started = new Set<string>()
+  const run = (id: string) => {
+    if (!id || started.has(id)) return
+    started.add(id)
+    const child = spawn(process.execPath, [file, id], {
+      detached: true,
+      stdio: 'ignore',
+      env: { ...process.env, BOARD_URL: boardUrl },
+    })
+    child.on('error', (error) => console.error(`on-ready: couldn't run ${file}: ${error.message}`))
+    child.unref()
+  }
+  const watcher: Watcher = {
+    tail: '--label board.task=ready',
+    run: ({ event }) => run(readyTaskId(event) ?? ''),
+  }
+  return { watcher, run }
 }
 
 function listen(server: Server, port: number): Promise<number> {

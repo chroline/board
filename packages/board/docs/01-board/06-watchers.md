@@ -175,7 +175,9 @@ Where the match happens depends on the board:
   run.
 - **On [`local()`](./10-local.md),** everything happens in this process. Each
   event is matched against every watcher on its thread's lane, and `run`
-  happens on that lane too.
+  happens on that lane too. `vb serve --watchers <file>` runs that module's
+  watchers there. `vb serve --on-ready <file>` is the ready-task listener:
+  `node <file> <id>` when a task is created or becomes ready.
 
 Either way:
 

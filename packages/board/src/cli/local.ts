@@ -2,10 +2,12 @@
 // board in your browser, and `serve`, a `local()` board. An app that embeds board's CLI leaves them
 // out, so it never loads the inspector or a local board.
 import { appendFile, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { projectDir } from '../client/node.ts'
 import { createInspector } from '../inspect/server.ts'
 import { option } from './commands.ts'
+import type { Watcher } from '../server/watcher.ts'
 import { allowedHosts, stopped } from './inspect.ts'
 import type { Command, CommandContext } from './main.ts'
 
@@ -51,11 +53,14 @@ const serve: Command = {
       option('no-open'),
       option('allow-host', 'also answer requests for this host, from a proxy in front: the board is at its URL there, and whoever reaches the inspector there acts as you'),
       option('tailscale'),
+      option('on-ready', 'run this file, with the task id, when a task is created or becomes ready'),
+      option('watchers', 'a module of watchers to run in this process'),
     ],
     examples: [
       { name: 'run a board here, and open it', value: 'serve' },
       { name: 'share it on your tailnet, behind tailscale serve', value: 'serve --tailscale box.tailnet.ts.net' },
       { name: 'serve it behind another proxy, on another name', value: 'serve --allow-host box.example.com' },
+      { name: 'run a file when a task is ready', value: 'serve --on-ready handle-task.mjs --no-open' },
     ],
   },
   async run(args, { flags, out, usage, portFlag, connection, openBrowser }: CommandContext) {
@@ -68,16 +73,21 @@ const serve: Command = {
       throw usage("--tailscale takes Tailscale's word for who's calling, which another proxy in front could forge: it doesn't go with --allow-host.")
     const root = projectDir()
     const { serveLocal } = await import('./serve.ts')
+    const watch = flags.watchers ? await loadWatchers(flags.watchers, usage) : undefined
     const local = await serveLocal({
       dir: flags.dir ?? join(root, '.board'),
       hosts,
       tailscale,
       ...(port !== undefined ? { port } : {}),
+      ...(watch ? { watch } : {}),
+      ...(flags['on-ready'] ? { onReady: resolve(flags['on-ready']) } : {}),
     })
     let inspector: { close(): void } | null = null
     try {
       if (!flags.dir) await ignoreLog(root)
       out(`serving a local board at ${local.url} as ${local.principal}, its log in ${local.dir}  (Ctrl-C to stop)`)
+      if (flags['on-ready']) out(`on a ready task, running ${flags['on-ready']}`)
+      if (flags.watchers) out(`watchers from ${flags.watchers}`)
       out(`reach it with --url ${local.url}, or BOARD_URL=${local.url}`)
       // What to hand the people on it, and the one command that puts Tailscale in front.
       for (const host of new Set(tailscale.map((named) => new URL(`https://${named}`).host)))
@@ -99,6 +109,23 @@ const serve: Command = {
     }
     return 0
   },
+}
+
+/** Watchers a `--watchers` module exports: `{ tasks: { tail, run } }`, or that as the default export. */
+async function loadWatchers(file: string, usage: (message: string) => Error): Promise<Record<string, Watcher>> {
+  const path = resolve(file)
+  const loaded = await import(pathToFileURL(path).href).catch((error: unknown) => {
+    throw usage(`Can't load watchers from ${file}. ${error instanceof Error ? error.message : 'import failed'}`)
+  })
+  const watch = (loaded as { watch?: unknown; default?: unknown }).watch ?? (loaded as { default?: unknown }).default
+  if (!watch || typeof watch !== 'object' || Array.isArray(watch))
+    throw usage(`${file} must export watchers, as { tasks: { tail, run } }, or as its default export.`)
+  for (const [id, watcher] of Object.entries(watch)) {
+    const candidate = watcher as Partial<Watcher> | null
+    if (!candidate || typeof candidate.tail !== 'string' || typeof candidate.run !== 'function')
+      throw usage(`${file} exports ${id}, which isn't a watcher: it needs a tail and a run.`)
+  }
+  return watch as Record<string, Watcher>
 }
 
 /** The commands only the standalone `board` has, in the order its help lists them. */

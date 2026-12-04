@@ -466,6 +466,7 @@ See [Access](../01-board/09-access.md).
 ```text
 vb serve [--port N] [--dir <dir>] [--no-inspect] [--no-open]
          [--tailscale <host>]... [--allow-host <host>]...
+         [--on-ready <file>] [--watchers <file>]
 ```
 
 Runs a board on this machine until Ctrl-C, at
@@ -479,6 +480,16 @@ $ vb serve
 serving a local board at http://127.0.0.1:4100/api/board as local:user:ada, its log in /Users/ada/src/www/.board  (Ctrl-C to stop)
 reach it with --url http://127.0.0.1:4100/api/board, or BOARD_URL=http://127.0.0.1:4100/api/board
 inspector at http://127.0.0.1:4100
+```
+
+`--on-ready <file>` is the listener a custom host used to bolt on. When a task
+is created or becomes ready, this process runs `node <file> <id>` with
+`BOARD_URL` set, once per task, including a task that was already ready when
+it started. `--watchers <file>` runs a module of watchers in this process, the
+same `board({ watch })` a deployment uses.
+
+```bash
+vb serve --on-ready handle-task.mjs --no-open
 ```
 
 - **It keeps everything in `.board/`** at the Git checkout's root (and adds
