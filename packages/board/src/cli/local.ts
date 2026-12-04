@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { projectDir } from '../client/node.ts'
 import { createInspector } from '../inspect/server.ts'
 import { option } from './commands.ts'
+import { defaultServeConfig, readServeConfig } from './serve-config.ts'
 import type { Watcher } from '../server/watcher.ts'
 import { allowedHosts, stopped } from './inspect.ts'
 import type { Command, CommandContext } from './main.ts'
@@ -55,44 +56,52 @@ const serve: Command = {
       option('tailscale'),
       option('on-ready', 'run this file, with the task id, when a task is created or becomes ready'),
       option('watchers', 'a module of watchers to run in this process'),
+      option('config', 'a board.json of these options. board.json in the project is used when this is left out and the file is there'),
     ],
     examples: [
       { name: 'run a board here, and open it', value: 'serve' },
       { name: 'share it on your tailnet, behind tailscale serve', value: 'serve --tailscale box.tailnet.ts.net' },
       { name: 'serve it behind another proxy, on another name', value: 'serve --allow-host box.example.com' },
       { name: 'run a file when a task is ready', value: 'serve --on-ready handle-task.mjs --no-open' },
+      { name: 'take the listener and the port from a file', value: 'serve --config board.json' },
     ],
   },
   async run(args, { flags, out, usage, portFlag, connection, openBrowser }: CommandContext) {
     if (args.length > 0) throw usage('serve takes no arguments: pass its port with --port, and its directory with --dir.')
-    const port = portFlag()
-    const hosts = allowedHosts({ flags, usage })
-    const tailscale = allowedHosts({ flags, usage }, 'tailscale')
+    const root = projectDir()
+    const configPath = flags.config ?? (await defaultServeConfig(root))
+    const config = configPath ? await readServeConfig(configPath).catch((error: unknown) => { throw usage(error instanceof Error ? error.message : 'bad config') }) : {}
+    const port = portFlag() ?? config.port
+    const hosts = flags['allow-host']?.length ? allowedHosts({ flags, usage }) : hostsOf(config.allowHost, 'allow-host', usage)
+    const tailscale = flags.tailscale?.length ? allowedHosts({ flags, usage }, 'tailscale') : hostsOf(config.tailscale, 'tailscale', usage)
     // Another proxy to the same port could carry a caller's own Tailscale-User-Login, at Tailscale's host.
     if (tailscale.length > 0 && hosts.length > 0)
       throw usage("--tailscale takes Tailscale's word for who's calling, which another proxy in front could forge: it doesn't go with --allow-host.")
-    const root = projectDir()
     const { serveLocal } = await import('./serve.ts')
-    const watch = flags.watchers ? await loadWatchers(flags.watchers, usage) : undefined
+    const watchersFile = flags.watchers ?? config.watchers
+    const onReady = flags['on-ready'] ? resolve(flags['on-ready']) : config.onReady
+    const watch = watchersFile ? await loadWatchers(watchersFile, usage) : undefined
+    const dir = flags.dir ?? config.dir ?? join(root, '.board')
     const local = await serveLocal({
-      dir: flags.dir ?? join(root, '.board'),
+      dir,
       hosts,
       tailscale,
       ...(port !== undefined ? { port } : {}),
       ...(watch ? { watch } : {}),
-      ...(flags['on-ready'] ? { onReady: resolve(flags['on-ready']) } : {}),
+      ...(onReady ? { onReady } : {}),
     })
     let inspector: { close(): void } | null = null
     try {
-      if (!flags.dir) await ignoreLog(root)
+      if (!flags.dir && !config.dir) await ignoreLog(root)
       out(`serving a local board at ${local.url} as ${local.principal}, its log in ${local.dir}  (Ctrl-C to stop)`)
-      if (flags['on-ready']) out(`on a ready task, running ${flags['on-ready']}`)
-      if (flags.watchers) out(`watchers from ${flags.watchers}`)
+      if (configPath) out(`config  ${configPath}`)
+      if (onReady) out(`on a ready task, running ${onReady}`)
+      if (watchersFile) out(`watchers from ${watchersFile}`)
       out(`reach it with --url ${local.url}, or BOARD_URL=${local.url}`)
       // What to hand the people on it, and the one command that puts Tailscale in front.
       for (const host of new Set(tailscale.map((named) => new URL(`https://${named}`).host)))
         out(`on your tailnet, behind tailscale serve --bg ${local.port}: BOARD_URL=https://${host}/api/board`)
-      if (!flags['no-inspect']) {
+      if (!(flags['no-inspect'] || config.noInspect)) {
         // With this board's token, whatever BOARD_TOKEN says, and on the board's own server: one port to open, or to proxy.
         const { board } = connection(local.url, { token: local.token })
         const page = (await createInspector({ client: board.as(null), hosts: [...hosts, ...tailscale], visitor: local.visitor })).at(local.port)
@@ -100,7 +109,7 @@ const serve: Command = {
         local.page(page.handle)
         const at = new URL(local.url).origin
         out(`inspector at ${at}`)
-        if (!flags['no-open']) openBrowser(at)
+        if (!(flags['no-open'] || config.noOpen)) openBrowser(at)
       }
       await stopped()
     } finally {
@@ -109,6 +118,13 @@ const serve: Command = {
     }
     return 0
   },
+}
+
+/** Hosts from a config file, checked the same way `--allow-host` and `--tailscale` are. */
+function hostsOf(hosts: string[] | undefined, flag: 'allow-host' | 'tailscale', usage: (message: string) => Error): string[] {
+  const bad = (hosts ?? []).find((host) => !/^[a-z0-9.-]+(:\d+)?$/i.test(host))
+  if (bad !== undefined) throw usage(`--${flag} takes a host, with a port if it isn't the default, like box.tailnet.ts.net: not ${bad}.`)
+  return [...new Set((hosts ?? []).flatMap((host) => [host, host.replace(/:(443|80)$/, '')]))]
 }
 
 /** Watchers a `--watchers` module exports: `{ tasks: { tail, run } }`, or that as the default export. */

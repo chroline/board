@@ -466,7 +466,7 @@ See [Access](../01-board/09-access.md).
 ```text
 vb serve [--port N] [--dir <dir>] [--no-inspect] [--no-open]
          [--tailscale <host>]... [--allow-host <host>]...
-         [--on-ready <file>] [--watchers <file>]
+         [--on-ready <file>] [--watchers <file>] [--config <file>]
 ```
 
 Runs a board on this machine until Ctrl-C, at
@@ -490,6 +490,24 @@ same `board({ watch })` a deployment uses.
 
 ```bash
 vb serve --on-ready handle-task.mjs --no-open
+```
+
+The same options can live in `board.json` in the project, or in `--config`.
+A flag wins over the file. Paths in the file are relative to the file. It
+cannot name a board URL.
+
+```json board.json
+{
+  "port": 4100,
+  "noInspect": true,
+  "noOpen": true,
+  "tailscale": ["box.tailnet.ts.net:4100"],
+  "onReady": "handle-task.mjs"
+}
+```
+
+```bash
+vb serve
 ```
 
 - **It keeps everything in `.board/`** at the Git checkout's root (and adds

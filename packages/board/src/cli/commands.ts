@@ -153,6 +153,7 @@ export const options = {
   'no-inspect': { type: 'boolean', description: "don't start the inspector" },
   'on-ready': { type: 'string', value: 'file', description: 'run this file, with the task id, when a task is created or becomes ready' },
   watchers: { type: 'string', value: 'file', description: 'a module of watchers to run in this process: export { tasks: { tail, run } }' },
+  config: { type: 'string', value: 'file', description: 'a board.json of serve options. board.json in the project is used when it is there' },
   // Tasks.
   state: { type: 'string', value: 'state', description: 'in a state: waiting, ready, claimed, blocked, completed, failed, canceled, open, or all (default: open)' },
   needs: { type: 'string', multiple: true, value: 'id', description: 'wait for a task to complete first' },
