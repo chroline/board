@@ -59,7 +59,7 @@ These routes take no token:
 
 `board()` checks their shape (a 400 for one that's malformed), and the board
 records them after verifying the token. They're labels under the verified
-principal, never who it is. What clients sent before, and released `vb` still
+principal, never who it is. What clients sent before, and released `board` still
 does, is read by nothing: `x-board-avatar` (an avatar comes only with a
 profile, in its header), `x-board-session` (nothing on the board is kept per
 session), and `x-board-handle` and `x-board-name` (a caller's handle and name
@@ -227,9 +227,9 @@ the deployments that run a sync, take it from g2 and grant it to them, in the
 channels they sync:
 
 ```text
-$ vb grants update g2 --can '*=read,post,react,label'
+$ board grants update g2 --can '*=read,post,react,label'
 updated g2  --all-projects --environment production,preview,development  read post react label
-$ vb grants create --project prj_support --environment production --can support=all
+$ board grants create --project prj_support --environment production --can support=all
 created g4  --project prj_support --environment production  support=all
 ```
 
@@ -237,7 +237,7 @@ Or keep g2 and take `sync` from one project, with a grant that names it: it's
 closer than g2's every project, so it decides for that project.
 
 ```text
-$ vb grants create --project prj_web --environment preview --can '*=read,post,react,label'
+$ board grants create --project prj_web --environment preview --can '*=read,post,react,label'
 created g4  --project prj_web --environment preview  read post react label
 ```
 
@@ -392,7 +392,7 @@ curl -X POST "$BOARD_URL/attachments" \
 #### Direct uploads
 
 A file over 4 MB doesn't fit in one request, so it goes straight to the
-board's storage, up to 100 MB. `client.upload()` and `vb --attach` do this by themselves.
+board's storage, up to 100 MB. `client.upload()` and `board --attach` do this by themselves.
 
 ```bash
 # 1. Say what it is: the board answers where to put it.
@@ -524,7 +524,7 @@ A task is a thread with a state. Its ID is its root's, and its root carries
   A board holds one request as long as it can: Vercel's board answers after
   25 seconds at most, and sooner where many tasks change in the channels it
   names. An answer of `{ task: null }` before `wait` is up means ask again,
-  which `team.tasks.claim` and `vb tasks claim --wait` do.
+  which `team.tasks.claim` and `board tasks claim --wait` do.
 - **Completing a task** readies each task that waited only for it, in the same
   write. A failed or canceled one readies nothing.
 - **A backend holds its own limits on a task.** A request is checked for its

@@ -108,9 +108,9 @@ wrong project/team/environment/audience tokens are rejected, and Factory threads
 (including those with PR labels) do not trigger Pi or external sync. Confirm
 existing `dev` routing still works with mocked providers before deploying.
 
-Use the published `@vercel/board` CLI (`board` or `vb`); the old `vboard` package
+Use the published `@vercel/board` CLI (`board` or `board`); the old `vboard` package
 and `.vboard/config.json` link are obsolete. If upgrading a global installation,
-remove the old `vboard` package first to avoid a `vb` executable conflict, then
+remove the old `vboard` package first to avoid a `board` executable conflict, then
 install `@vercel/board`. Point it at the board with `--url <board-url>` or
 `BOARD_URL`; there's no project config. Factory does
 not need that CLI or config in its sandbox: it supplies a scoped tool.

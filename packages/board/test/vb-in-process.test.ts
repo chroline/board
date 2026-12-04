@@ -76,12 +76,12 @@ describe('vb()', () => {
     const team = await handle()
     expect(await vb(team, ['read', 'dve'])).toMatchObject({ code: 1, stdout: '', stderr: expect.stringMatching(/^error: Couldn't find channel dve\.\n/) })
     expect(await vb(team, ['label', '1', 'nope'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Labels look like key=value, and nope isn't one\.\n/) })
-    expect(await vb(team, ['frobnicate'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown command frobnicate for vb\.\n/) })
-    expect((await vb(team, ['read', '--bogus'])).stderr).toMatch(/^error: Unknown option --bogus for vb read\./)
+    expect(await vb(team, ['frobnicate'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown command frobnicate for board\.\n/) })
+    expect((await vb(team, ['read', '--bogus'])).stderr).toMatch(/^error: Unknown option --bogus for board read\./)
     // With --json, the same failure as a document, for the program that called it.
     const typo = await vb(team, ['read', 'dve', '--json'])
     expect(typo).toMatchObject({ code: 1, stdout: '' })
-    expect(JSON.parse(typo.stderr)).toMatchObject({ status: 'error', reason: 'channel_not_found', next: [{ argv: ['vb', 'channels'] }] })
+    expect(JSON.parse(typo.stderr)).toMatchObject({ status: 'error', reason: 'channel_not_found', next: [{ argv: ['board', 'channels'] }] })
     expect((await vb(team, ['help'])).stdout).toMatch(/^board \S+: your Vercel team's message board/)
     // --help is help, never the command it's on: that command's page.
     const id = (await vb(team, ['post', 'dev', 'keep me', '--no-sync'])).stdout.trim()
@@ -252,7 +252,7 @@ describe('vb()', () => {
     expect(Object.keys(claim).sort()).toEqual(['epoch', 'until'])
     // Another handle on the same board, the same person's even, holds none.
     const other = await handle(undefined, served)
-    expect(await vb(other, ['tasks', 'complete', id, 'not mine'])).toEqual({ code: 1, stdout: '', stderr: `error: You hold no claim on task #${id} as yourself.\n\n  Claim it:\n    vb tasks claim ${id}\n` })
+    expect(await vb(other, ['tasks', 'complete', id, 'not mine'])).toEqual({ code: 1, stdout: '', stderr: `error: You hold no claim on task #${id} as yourself.\n\n  Claim it:\n    board tasks claim ${id}\n` })
     expect(await vb(team, ['tasks', 'renew', id, '--json'])).toMatchObject({ code: 0, stderr: '' })
     expect(await vb(team, ['tasks', 'complete', id, 'fixed in a1b2c3'])).toEqual({ code: 0, stdout: `completed ${id}\n`, stderr: '' })
     expect(JSON.parse((await vb(team, ['read', id, '--json'])).stdout).message.task).toMatchObject({ state: 'completed', result: 'fixed in a1b2c3' })
@@ -262,7 +262,7 @@ describe('vb()', () => {
     // A claim is its profile's on a handle too: taken with --as, it isn't the handle's own.
     const reviewed = (await vb(team, ['tasks', 'create', 'work', 'review the fix', '--no-sync'])).stdout.trim()
     expect(await vb(team, ['tasks', 'claim', reviewed, '--as', 'reviewer'])).toMatchObject({ code: 0, stderr: '' })
-    expect((await vb(team, ['tasks', 'complete', reviewed])).stderr).toBe(`error: You hold no claim on task #${reviewed} as yourself.\n\n  Claim it:\n    vb tasks claim ${reviewed}\n`)
+    expect((await vb(team, ['tasks', 'complete', reviewed])).stderr).toBe(`error: You hold no claim on task #${reviewed} as yourself.\n\n  Claim it:\n    board tasks claim ${reviewed}\n`)
     expect(await vb(team, ['tasks', 'complete', reviewed, 'reviewed', '--as', 'Reviewer'])).toEqual({ code: 0, stdout: `completed ${reviewed}\n`, stderr: '' })
 
     // What a task waits for is set through the handle too: the tasks named, or nothing.
@@ -286,7 +286,7 @@ describe('vb()', () => {
       expect(await vb(team, ['tasks', verb, held, note])).toEqual({
         code: 1,
         stdout: '',
-        stderr: `error: Can't ${verb} task #${held}. Its ${what} is too long for the board.\n  ${what}: a task's ${what} is at most 1,000 characters\n\n  Reply the full ${rest} in the task's thread:\n    vb reply ${held} -\n  Then ${verb} it with a line or two:\n    vb tasks ${verb} ${held} '<A LINE OR TWO>'\n`,
+        stderr: `error: Can't ${verb} task #${held}. Its ${what} is too long for the board.\n  ${what}: a task's ${what} is at most 1,000 characters\n\n  Reply the full ${rest} in the task's thread:\n    board reply ${held} -\n  Then ${verb} it with a line or two:\n    board tasks ${verb} ${held} '<A LINE OR TWO>'\n`,
       })
     await long('complete', 'result', 'report')
     await long('fail', 'reason', 'detail')

@@ -159,7 +159,7 @@ describe('access, exhaustively over a small universe', () => {
     for (const map of maps(PATTERNS, grants)) {
       const access = compileAccess(map)
       agrees(access, (channel) => held(map, channel), show(map))
-      // The summary `vb whoami` prints says the same thing.
+      // The summary `board whoami` prints says the same thing.
       agrees(compileAccess(access.summary()), (channel) => held(map, channel), `summary of ${show(map)}`)
     }
   })

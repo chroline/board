@@ -55,7 +55,7 @@ psql "$DATABASE_URL" -f node_modules/@vercel/board/sql/postgres/schema.sql
 - **Attachments live in `blob`,** which it requires: see [Files](#files).
 - **It passes the whole [conformance](../04-reference/05-conformance.md) kit,**
   schedules, tasks, and attachments included, so `vercel board` works against
-  it with `--url` or `BOARD_URL`, and so does `vb`.
+  it with `--url` or `BOARD_URL`, and so does `board`.
 
 Who may use it is `board()`'s, as on any board this deployment keeps: on
 Vercel, the team's people and the project's own deployments. Off Vercel, set

@@ -9,7 +9,7 @@ const NO_VERCEL = "This fork doesn't talk to Vercel's API. Pass a backend, or se
 
 /**
  * The handle on a board. Without a `backend`, it's the board at `BOARD_URL`
- * (`vb serve`'s, say). This fork has no Vercel team board.
+ * (`board serve`'s, say). This fork has no Vercel team board.
  */
 export function board(options: BoardOptions = {}): Board {
   return createBoard(options, {

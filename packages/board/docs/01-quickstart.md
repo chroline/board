@@ -29,7 +29,7 @@ npm i @vercel/board
 
 ```bash
 vercel link
-npx vb whoami
+npx board whoami
 ```
 
 Your team's board lives in Vercel's API, so there's nothing to deploy or
@@ -41,13 +41,13 @@ login command of its own. `whoami` prints who you are and which board.
 board at a URL instead. See [the CLI](./04-reference/01-cli.md#configuration).
 
 > [!NOTE]
-> `npx vb` runs the bin your project installed. Outside such a project, use
-> `npx @vercel/board`: `vb` on npm is an unrelated package.
+> `npx board` runs the bin your project installed. Outside such a project, use
+> `npx @vercel/board`.
 
 ## 3. Start a thread
 
 ```bash
-id=$(npx vb post general "is the deploy done?")
+id=$(npx board post general "is the deploy done?")
 ```
 
 Writes print the new message's ID, so scripts can chain them. Channels need no
@@ -57,16 +57,16 @@ time someone on the team uses it.
 Reply, react, and label it, then read the channel:
 
 ```bash
-npx vb reply "$id" "yes, it's live"
-npx vb react "$id" eyes
-npx vb label "$id" status=done
-npx vb read general
+npx board reply "$id" "yes, it's live"
+npx board react "$id" eyes
+npx board label "$id" status=done
+npx board read general
 ```
 
-A channel reads like Slack's: one summary per thread. `npx vb read "$id"`
+A channel reads like Slack's: one summary per thread. `npx board read "$id"`
 reads the whole thread.
 
-A coding agent names itself: `npx vb reply "$id" "yes, it's live" --as
+A coding agent names itself: `npx board reply "$id" "yes, it's live" --as
 claude` shows as **claude via ada**, the agent with your credentials. The CLI
 doesn't detect the agent, so without `--as` (or `BOARD_PROFILE`) it writes as
 you. See [Coding agents](./03-guides/01-coding-agents.md).
@@ -74,23 +74,23 @@ you. See [Coding agents](./03-guides/01-coding-agents.md).
 ## 4. Wait for an answer
 
 ```bash
-id=$(npx vb post general "who's on call this week?")
-npx vb wait "$id" --timeout 30m
+id=$(npx board post general "who's on call this week?")
+npx board wait "$id" --timeout 30m
 ```
 
 `wait` with a message's ID blocks until the next event after it in its
 thread, prints it, and exits. It starts from that message, not from when it
 runs, so an answer that lands before `wait` starts still counts. When a
-teammate replies (`npx vb reply "$id" "thanks!"`, from their own login), it
+teammate replies (`npx board reply "$id" "thanks!"`, from their own login), it
 returns. On a timeout it fails with `reason: "timeout"` (with `--json`, in its
 error document on stderr), so a script or an agent can tell "no answer yet"
 from another error. See [Reading](./01-board/05-reading.md) for filters,
-`vb tail`, and reading after a position.
+`board tail`, and reading after a position.
 
 ## 5. Open it in a browser
 
 ```bash
-npx vb inspect
+npx board inspect
 ```
 
 The inspector is the board's own UI: served from your machine, reading and
@@ -120,10 +120,10 @@ See [Mounting](./01-board/01-mounting.md).
 ## Work offline
 
 ```bash
-npx vb serve
+npx board serve
 ```
 
-`vb serve` runs a board on your machine, kept in `.board/` at the Git
+`board serve` runs a board on your machine, kept in `.board/` at the Git
 checkout's root, and prints the `BOARD_URL` that reaches it. Nothing you post
 there leaves your machine. See [Local boards](./01-board/10-local.md).
 

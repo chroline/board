@@ -54,7 +54,7 @@ describe('cli blocks', () => {
     const before = (await vb(['read', 'deploys', '--json'])).stdout
     const mismatch = await vb(['post', 'deploys', '--schema', 'sandbox@1', '{"id":"sbx-9","action":"boot"}'])
     expect(mismatch).toMatchObject({ code: 2, stdout: '' })
-    expect(mismatch.stderr).toMatch(/^error: Can't post to deploys\.\n {2}the sandbox@1 block doesn't match its schema: action must be "started" or "stopped"\n\n {2}See what sandbox@1 holds:\n {4}vb schemas inspect sandbox@1\n$/)
+    expect(mismatch.stderr).toMatch(/^error: Can't post to deploys\.\n {2}the sandbox@1 block doesn't match its schema: action must be "started" or "stopped"\n\n {2}See what sandbox@1 holds:\n {4}board schemas inspect sandbox@1\n$/)
 
     const unknown = await vb(['post', 'deploys', '--schema', 'sandbox@9', '{"id":"sbx-9"}', '--json'])
     expect(unknown.code).toBe(2)

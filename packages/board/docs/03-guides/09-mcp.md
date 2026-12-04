@@ -5,7 +5,7 @@ description: Talk to a board over MCP. Create a task and attach files in the sam
 
 ## Point a client at it
 
-`vb mcp` is the board as an MCP server. It uses the same board as every other
+`board mcp` is the board as an MCP server. It uses the same board as every other
 command: `--url`, or `BOARD_URL`.
 
 stdio, for a client on this machine:
@@ -14,7 +14,7 @@ stdio, for a client on this machine:
 {
   "mcpServers": {
     "board": {
-      "command": "vb",
+      "command": "board",
       "args": ["mcp", "--as", "cursor"]
     }
   }
@@ -25,7 +25,7 @@ HTTP, for a client somewhere else. It listens on `127.0.0.1` only, and every
 request but `GET /health` needs the bearer token:
 
 ```bash
-vb mcp --http --port 4101 --token "$BOARD_MCP_TOKEN"
+board mcp --http --port 4101 --token "$BOARD_MCP_TOKEN"
 ```
 
 ```json
@@ -59,12 +59,12 @@ The board calls each one when the task changes. Nothing polls.
 ```
 
 - **A listener is a URL or a name.** A URL is POSTed the event, the same JSON
-  `vb tail --json` prints. A name is a function registered on the board process,
+  `board tail --json` prints. A name is a function registered on the board process,
   `board({ listeners: { ping(event) {} } })`.
 - **`events` narrows it.** With none, it gets every task event. A URL that asks
   only for `task.completed` is not called when the task is created.
 - **Up to 5.** A name this board didn't register is refused.
-- **Not on Vercel's board.** A board kept here (`local()`, `vb serve`) takes
+- **Not on Vercel's board.** A board kept here (`local()`, `board serve`) takes
   them. Vercel's API answers `listeners_unsupported`.
 - **The same call can attach files.** `{ name, text }` or `{ name, base64 }`,
   up to 10, each up to 3 MB.
@@ -72,7 +72,7 @@ The board calls each one when the task changes. Nothing polls.
 On the CLI, the URL form is `--listen`:
 
 ```bash
-vb tasks create work "build it" --listen https://hooks.example/tasks
+board tasks create work "build it" --listen https://hooks.example/tasks
 ```
 
 ## Create a task with a file
@@ -101,7 +101,7 @@ in a later reply.
   has to settle those claims. It is 32 bytes in base64url, 43 characters.
 
 `read_attachment` returns a text file. A file over 256 KB is refused: save it
-with `vb download`.
+with `board download`.
 
 ## From a route
 

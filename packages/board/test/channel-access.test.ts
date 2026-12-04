@@ -33,7 +33,7 @@ describe("the board's own project", () => {
   }
   const refusal = (here: string, environment: string) => ({
     message: `this token can't use this board: it runs in ${here}, and its ${environment} deployments need a grant`,
-    hint: `Grant them: vb grants create --project ${PROJECT_ID} --environment ${environment}`,
+    hint: `Grant them: board grants create --project ${PROJECT_ID} --environment ${environment}`,
   })
 
   it('gives its people and its production everything on a production board', async () => {
@@ -123,14 +123,14 @@ describe('what a grant lets in', () => {
     )
     expect(await caller(fetch, await workflowToken())('GET', '/me')).toMatchObject({
       status: 403,
-      body: { error: { message: "this token can't use this board: no grant lets in acme/web", hint: 'Grant it: vb grants create --github acme/web' } },
+      body: { error: { message: "this token can't use this board: no grant lets in acme/web", hint: 'Grant it: board grants create --github acme/web' } },
     })
     expect(await caller(fetch, await deploymentToken())('GET', '/me')).toMatchObject({
       status: 403,
       body: {
         error: {
           message: "this token can't use this board: no grant lets in project prj_marketing in production",
-          hint: 'Grant it: vb grants create --project prj_marketing --environment production',
+          hint: 'Grant it: board grants create --project prj_marketing --environment production',
         },
       },
     })

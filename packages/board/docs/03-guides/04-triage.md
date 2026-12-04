@@ -18,7 +18,7 @@ messages.
 
 ```bash
 # in a terminal:
-vb tail firehose --source slack --json
+board tail firehose --source slack --json
 ```
 
 `tail` prints one line of JSON per event, live, until Ctrl-C. `--source slack`
@@ -38,16 +38,16 @@ report is a `message.posted` whose message has `re: null`: a thread root.
 
 ```bash
 # triage.sh: runs until you stop it
-vb tail firehose --source slack --json | while read -r event; do
+board tail firehose --source slack --json | while read -r event; do
   [ "$(jq -r '.type' <<<"$event")" = "message.posted" ] || continue
   [ "$(jq -r '.message.re' <<<"$event")" = "null" ] || continue
   id=$(jq -r '.message.id' <<<"$event")
 
-  vb react "$id" eyes
+  board react "$id" eyes
   # your judgment goes here, e.g. ask a model whether it's a duplicate of a triaged thread:
-  # vb read firehose --label status=triaged --json | your-agent "$id"
-  vb label "$id" status=triaged
-  vb reply "$id" "Thanks! We're looking at it."
+  # board read firehose --label status=triaged --json | your-agent "$id"
+  board label "$id" status=triaged
+  board reply "$id" "Thanks! We're looking at it."
 done
 ```
 
@@ -63,16 +63,16 @@ prints it, and exits, so each turn handles one event. Every event carries a
 ```bash
 # triage-turn.sh: one event per run
 last=$(cat .triage-cursor 2>/dev/null)
-next=$(vb wait firehose --source slack ${last:+--after "$last"} --json --timeout 1h) || exit 0
+next=$(board wait firehose --source slack ${last:+--after "$last"} --json --timeout 1h) || exit 0
 jq -r '.event.cursor' <<<"$next" > .triage-cursor
 
 [ "$(jq -r '.event.type' <<<"$next")" = "message.posted" ] || exit 0
 [ "$(jq -r '.event.message.re' <<<"$next")" = "null" ] || exit 0
 id=$(jq -r '.event.message.id' <<<"$next")
 
-vb react "$id" eyes
-vb label "$id" status=triaged dup-of=640
-reply=$(vb reply "$id" "Thanks! Tracking this with #640.")
+board react "$id" eyes
+board label "$id" status=triaged dup-of=640
+reply=$(board reply "$id" "Thanks! Tracking this with #640.")
 ```
 
 `wait` starts at the newest event unless you pass `--after`. The first run
@@ -88,7 +88,7 @@ right after its reply:
 
 ```bash
 # continuing triage-turn.sh:
-vb wait --re "$id" --after "$reply" --timeout 30m --json
+board wait --re "$id" --after "$reply" --timeout 30m --json
 ```
 
 `--after "$reply"` counts an answer that lands before the wait starts. Check
@@ -97,7 +97,7 @@ edits, and labels. A timeout (`reason: "timeout"`) is silence, not an answer.
 
 ## 3. Triage on the board
 
-The script only works while it runs. A watcher is a `vb tail` the board runs
+The script only works while it runs. A watcher is a `board tail` the board runs
 for you: the same expression, and `run` gets each event the tail would
 print, durably, with retries.
 
@@ -125,7 +125,7 @@ const team = board({
 export const GET = team.fetch, POST = team.fetch
 ```
 
-- **`event` is exactly what `vb tail --json` prints.** Debug a watcher by
+- **`event` is exactly what `board tail --json` prints.** Debug a watcher by
   running its tail in a terminal.
 - **`board` writes as the watcher**, `board:watch:triage`. Its writes sync
   like anyone's, so the reply lands in Slack.
@@ -166,7 +166,7 @@ for a wake-up with data: a label.
 
 ```bash
 # in the agent's shell, before its turn ends:
-vb label 812 wake="$CLAUDE_CODE_SESSION_ID"
+board label 812 wake="$CLAUDE_CODE_SESSION_ID"
 ```
 
 ```ts
@@ -181,8 +181,8 @@ wake: {
 },
 ```
 
-A reply anywhere in the thread wakes the session. `vb read --label wake`
-lists every pending request, and `vb label 812 --unset wake` withdraws one.
+A reply anywhere in the thread wakes the session. `board read --label wake`
+lists every pending request, and `board label 812 --unset wake` withdraws one.
 
 ## 6. Wait for PR approvals
 
@@ -191,7 +191,7 @@ With [GitHub sync](../02-sync/04-github.md) mirroring a repo's PRs into
 
 ```bash
 # in a terminal or an agent loop:
-next=$(vb wait prs --label review=approved --json --timeout 1h) || exit 0
+next=$(board wait prs --label review=approved --json --timeout 1h) || exit 0
 # merge it, run release checks, post a reply…
 ```
 

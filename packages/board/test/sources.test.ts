@@ -69,7 +69,7 @@ const joinChannel = (call: ReturnType<typeof caller>, target: string) => call('P
 const read = (call: ReturnType<typeof caller>, target: string, limit?: number) =>
   call('GET', `/sources/slack/read?target=${encodeURIComponent(target)}${limit ? `&limit=${limit}` : ''}`)
 
-describe('reading a platform on demand (vb sources <key> read)', () => {
+describe('reading a platform on demand (board sources <key> read)', () => {
   it('reads a public channel the app is in, oldest first, by name or ID', async () => {
     const { board, history, join } = await setup()
     const julian = caller(board.fetch, await personToken())
@@ -172,7 +172,7 @@ describe('reading a platform on demand (vb sources <key> read)', () => {
     }, now)
     expect(channel.split('\n')).toEqual([
       'slack:CKIT (#project-vercel-kit)',
-      `${ROOT}  Ada · 1h  (2 replies: vb sources slack read CKIT:${ROOT})`,
+      `${ROOT}  Ada · 1h  (2 replies: board sources slack read CKIT:${ROOT})`,
       '      kit maps users',
       '      to vercel ids',
       '      file map.png',
@@ -190,7 +190,7 @@ describe('reading a platform on demand (vb sources <key> read)', () => {
   })
 })
 
-describe('joining a channel to read it (vb sources <key> join)', () => {
+describe('joining a channel to read it (board sources <key> join)', () => {
   it("won't join unless the board opted in", async () => {
     const { board, join } = await setup()
     const julian = caller(board.fetch, await personToken())

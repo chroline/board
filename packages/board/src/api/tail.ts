@@ -55,7 +55,7 @@ export function words(expression: string): string[] {
   return out
 }
 
-/** A watcher's tail takes the filters and `--all`, which shows receipts as it does in `vb tail`. */
+/** A watcher's tail takes the filters and `--all`, which shows receipts as it does in `board tail`. */
 const TAIL_FLAGS = { ...FILTER_FLAGS, all: { type: 'boolean' } } as const
 
 type TailValues = { re?: string; by?: string; mentions?: string; label?: string[]; source?: string; text?: string; all?: boolean }
@@ -101,7 +101,7 @@ function parseFilterFlags(args: string[]): { values: TailValues; positionals: st
   return { values: values as TailValues, positionals }
 }
 
-/** A `vb tail` expression, `firehose --label status=needs-agent`, as filters. */
+/** A `board tail` expression, `firehose --label status=needs-agent`, as filters. */
 export function parseTail(expression: string): z.output<typeof Filters> {
   return parseWatchTail(expression).filters
 }

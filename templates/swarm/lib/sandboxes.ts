@@ -96,7 +96,7 @@ export async function baseSandbox(say: (text: string) => Promise<void> = async (
       { path: `${SANDBOX.dir}/package.json`, content: JSON.stringify({ name: "swarm-runner", private: true, type: "module", dependencies: RUNTIME }) },
     ]);
     await must(base, "installing the runner", "npm", ["install", "--no-audit", "--no-fund", "--silent"], { cwd: SANDBOX.dir });
-    await must(base, "checking the board's CLI", "node", ["node_modules/.bin/vb", "--version"], { cwd: SANDBOX.dir });
+    await must(base, "checking the board's CLI", "node", ["node_modules/.bin/board", "--version"], { cwd: SANDBOX.dir });
     // What the runner writes (its config, its process ID, the agent's home) lives apart from it.
     await must(base, "making the runner's state directory", "mkdir", ["-p", `${SANDBOX.state}/home`]);
     // The last thing a build does: a base without it was cut short, and `prepare` builds it again.

@@ -28,7 +28,7 @@ export type { Claims, HeldClaim } from './claims.ts'
  *
  * The app says who its commands run as: its `login` is the one that goes, wherever the app runs,
  * and nothing the environment holds goes ahead of it, a deployment's own token and `BOARD_TOKEN`
- * included. Those are `vb`'s to send, and this CLI's only when the app gives it no login.
+ * included. Those are `board`'s to send, and this CLI's only when the app gives it no login.
  *
  * `token` is a Vercel token someone passed the app for this run, as `vercel board --token` takes
  * one: the login to use in place of `login`. Board sends it itself, as a Bearer token, never
@@ -114,7 +114,7 @@ function refused(argv: string[], failure: Failure): Promise<VbResult> {
 let queue: Promise<unknown> = Promise.resolve()
 
 /**
- * Runs the vb command `argv` (`['read', '42']`, `['reply', '42', 'on it']`) on `board`, in this
+ * Runs the board command `argv` (`['read', '42']`, `['reply', '42', 'on it']`) on `board`, in this
  * process, and returns what the CLI would print. `board` already says which board and who, so
  * `--url` doesn't apply, and the commands about your machine (`whoami`, `identity`,
  * `hooks`, `serve`, `inspect`) answer 2. Calls run one at a time, in order, so

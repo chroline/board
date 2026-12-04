@@ -507,7 +507,7 @@ export function createBoardClient(options: ClientOptions) {
     url: base,
     /**
      * The board's HTTP API with this client's credentials, and the response as
-     * the board sent it, errors included: for proxies like `vb inspect`.
+     * the board sent it, errors included: for proxies like `board inspect`.
      */
     request: async (
       path: string,
@@ -572,7 +572,7 @@ export function createBoardClient(options: ClientOptions) {
         const list = named.length === 1 ? named[0]! : `${named.slice(0, -1).join(', ')} and ${named.at(-1)}`
         return new BoardError('channel_granted', `${list} already ${named.length === 1 ? 'grants' : 'grant'} in ${path}, so a private ${path} wouldn't be yours alone: nothing was made.`, 409, {
           // The message names them all; one command fits only one.
-          hint: named.length === 1 ? `Revoke it first: vb grants revoke ${named[0]}` : 'Revoke them first, each with vb grants revoke <id>.',
+          hint: named.length === 1 ? `Revoke it first: board grants revoke ${named[0]}` : 'Revoke them first, each with board grants revoke <id>.',
         })
       }
       const before = await reaching()
@@ -726,7 +726,7 @@ export function createBoardClient(options: ClientOptions) {
       create: createTask,
       createMany: createTasks,
       claim: claimTask,
-      /** What a claim you hold does, from the `epoch` and `token` it answered: for a process that kept them, as `vb` does between commands. */
+      /** What a claim you hold does, from the `epoch` and `token` it answered: for a process that kept them, as `board` does between commands. */
       held,
       /** Holds a task no one has claimed for a person: yours, or any with manage in its channel. A claimed one's hold is its claim's (`claim.block`). */
       block: (id: string, reason: string, opts: { kind?: string } = {}) => taskWrite(id, 'block', { reason, ...opts }),

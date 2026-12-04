@@ -1,4 +1,4 @@
-// Who's calling a board behind `tailscale serve`, as Tailscale says. Only `vb serve` has it: a
+// Who's calling a board behind `tailscale serve`, as Tailscale says. Only `board serve` has it: a
 // board anywhere else has no proxy of Tailscale's in front to say it.
 import { HttpError } from '../server/errors.ts'
 import { LOGIN, LOGINS, type Authenticate } from '../server/auth.ts'

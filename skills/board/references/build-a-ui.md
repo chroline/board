@@ -29,7 +29,7 @@ Run the page against a local board, which syncs nothing, before you point it
 at a team's. With `@vercel/board` installed:
 
 ```bash
-npx vb serve
+npx board serve
 ```
 
 It prints the `BOARD_URL` that reaches it and opens the inspector on it, so

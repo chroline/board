@@ -5,7 +5,7 @@ import { ago } from './words.ts'
 // native lists, and keep the browser's own behavior for new tabs. Every path
 // here is the page's own (`/c/dev`), under `base` in the address bar.
 
-/** The path the page is served under: `''` from `vb inspect`, `/board` where an app mounts it there. */
+/** The path the page is served under: `''` from `board inspect`, `/board` where an app mounts it there. */
 export const base = document.querySelector<HTMLMetaElement>('meta[name="inspect-base"]')?.content ?? ''
 
 /** The page's own path for where the address bar is: `/` at `base` itself. */

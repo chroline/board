@@ -15,7 +15,7 @@ import { formatProfileHeader } from '../contract/profile-header.ts'
 export type HttpOptions = {
   /**
    * How requests reach the board, with the credentials it recognizes. In Node it defaults to what
-   * `vb` uses: a token from `BOARD_TOKEN`, `vb serve`'s, GitHub Actions, Vercel, or `vercel login`,
+   * `board` uses: a token from `BOARD_TOKEN`, `board serve`'s, GitHub Actions, Vercel, or `vercel login`,
    * through Deployment Protection. In a browser, `fetch`, sending the page's own session (a cookie,
    * say), which the board's `authenticate` recognizes.
    */
@@ -29,7 +29,7 @@ export type HttpOptions = {
 export type Environment = {
   /** The board the environment points at. Throws `no_board` when it points at none. */
   url(): string
-  /** The fetch for the board at `url` when none is given: the credentials `vb` uses, through Deployment Protection. */
+  /** The fetch for the board at `url` when none is given: the credentials `board` uses, through Deployment Protection. */
   fetch(url: string): typeof fetch
   /** The profile the environment names: `BOARD_PROFILE`, with `BOARD_AVATAR`. */
   profile(): ProfileOption
@@ -253,7 +253,7 @@ export function createHttp(url: string | undefined, options: HttpOptions, enviro
   let stopped = false
   /**
    * On first use, this board's watchers start following the board it uses, in this process, as
-   * `vb tail` does. Nothing wakes a board on http(). A deployment's function doesn't outlive its
+   * `board tail` does. Nothing wakes a board on http(). A deployment's function doesn't outlive its
    * request, so on Vercel none run.
    */
   function start() {

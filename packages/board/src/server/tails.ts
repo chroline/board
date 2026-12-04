@@ -1,7 +1,7 @@
 import type { BoardEventView, EventsPage, ParsedFilters } from '../api/routes.ts'
 import { runMatch } from './watch-run.ts'
 
-/** A pull with nothing to hand out holds this long: the same long-poll `vb tail` holds. */
+/** A pull with nothing to hand out holds this long: the same long-poll `board tail` holds. */
 const WAIT_S = 25
 /** A run that throws waits this long, doubling to `RETRY_MAX_MS`, as on a local board. */
 const RETRY_MS = 1000
@@ -15,7 +15,7 @@ const describe = (error: unknown) => ((error instanceof Error ? error.message : 
 export type TailOptions = {
   /** The watchers to run, by ID, each compiled: its filters, and whether it shows receipts. */
   watchers: Record<string, { filters: ParsedFilters; all: boolean }>
-  /** One read of the feed, as `vb tail` makes it: from now without `after`, held up to `wait` seconds. */
+  /** One read of the feed, as `board tail` makes it: from now without `after`, held up to `wait` seconds. */
   events(query: ParsedFilters & { all?: true; after?: string; wait: number }, signal: AbortSignal): Promise<EventsPage>
   /** Who watcher `id` writes as: an event by it never runs it, unless a schedule of its own posted it. */
   actorOf(id: string): Promise<string>
@@ -25,7 +25,7 @@ export type TailOptions = {
 
 /**
  * Watchers run as tails in this process, for a board nothing can wake: each follows the feed from
- * the head, as `vb tail` does, and runs what it prints. A watcher sees a thread's events in order,
+ * the head, as `board tail` does, and runs what it prints. A watcher sees a thread's events in order,
  * threads run side by side, and a `run` that throws waits 1 second, doubling to 30, until
  * `runMatch` gives up on it.
  */

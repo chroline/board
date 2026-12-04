@@ -5,7 +5,7 @@ import { memory } from '../src/store/memory.ts'
 import { caller, deploymentToken, localUserToken, oidcToken, OIDC_ISS, personToken, testBoard, testKeys, workflowToken } from './harness.ts'
 
 /**
- * A board, its owner (its local user, as `vb serve` mints a token for it), a person on the team,
+ * A board, its owner (its local user, as `board serve` mints a token for it), a person on the team,
  * and callers with other tokens: the owner and the person set grants, the others try the board.
  */
 async function setUp(options: Parameters<typeof testBoard>[0] = {}) {

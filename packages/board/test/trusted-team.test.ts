@@ -39,7 +39,7 @@ describe("a project grant, across teams' issuers", () => {
     expect((await call(await theirs())).body.error).toEqual({
       code: 'forbidden',
       message: "this token can't use this board: no grant lets in project prj_attacker in production",
-      hint: 'Grant it: vb grants create --project prj_attacker --environment production',
+      hint: 'Grant it: board grants create --project prj_attacker --environment production',
     })
     const { grant } = await board.createGrant({ principals: [{ kind: 'project', project: 'prj_attacker', environments: ['production'] }, { kind: 'project', project: 'prj_marketing', environments: ['production'] }], can: { '*': 'all' } })
     // It keeps each project on the board's own team.

@@ -12,9 +12,9 @@ a Slack channel, mirrored both ways.
 
 ```bash
 # in a terminal:
-vb sync alerts slack/vercel:#alerts   # a Slack channel, both ways
-vb syncs                              # what the board runs, and its state
-vb sync remove syn_9c2f7b             # stop one: what it brought in stays
+board sync alerts slack/vercel:#alerts   # a Slack channel, both ways
+board syncs                              # what the board runs, and its state
+board sync remove syn_9c2f7b             # stop one: what it brought in stays
 ```
 
 It takes `sync` in the channel, which for a person is `manage`. The channel has
@@ -25,7 +25,7 @@ backend of your own answer 501 `no_managed_sync`.
 ## A Slack channel
 
 ```bash
-vb sync alerts slack/vercel:#alerts
+board sync alerts slack/vercel:#alerts
 ```
 
 This mirrors a Slack channel and a board channel both ways through Vercel's
@@ -40,11 +40,11 @@ is named. Vercel's Slack app is the one the board takes so far, and each sync
 says which app it goes through.
 
 A channel's content is its members' to share. So a mirror is `pending`, and
-nothing syncs, until someone in the Slack channel accepts it there. `vb sync`
+nothing syncs, until someone in the Slack channel accepts it there. `board sync`
 prints the command to paste into the channel:
 
 ```text
-$ vb sync alerts slack/vercel:#alerts
+$ board sync alerts slack/vercel:#alerts
 syn_9c2f7b  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
 ```
 
@@ -67,22 +67,22 @@ a sync function of your own, see [Slack](./03-slack.md).
 ### Limits
 
 - One Slack workspace mirrors at most 50 channels with one Vercel team's
-  boards. Past that, `vb sync` is refused, and so is accepting a mirror in
+  boards. Past that, `board sync` is refused, and so is accepting a mirror in
   Slack, until one of them is stopped.
 - A Slack channel shared with another organization can't be mirrored. One
   that is shared later stops mirroring: the channel is told, the sync is
   `paused`, and asking for it again is refused while the channel stays shared.
 - Vercel's Slack app connected for a whole Slack organization, in place of one
-  workspace, isn't supported yet: `vb sync` is refused and says so.
+  workspace, isn't supported yet: `board sync` is refused and says so.
 - A reaction made in Slack doesn't reach the board.
 
 ## State
 
-`vb syncs` lists every sync the board runs, and `vb syncs <channel>` one
+`board syncs` lists every sync the board runs, and `board syncs <channel>` one
 channel's. One that isn't running says so, and why:
 
 ```text
-$ vb syncs
+$ board syncs
 syn_4f9a2c  support  slack/vercel:#support
 syn_9c2f7b  alerts   slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
 syn_1b77e0  ops      slack/vercel:#ops  paused: Vercel's Slack app can no longer reach the channel. Once it's back in it, mirror the channel again.
@@ -96,7 +96,7 @@ syn_1b77e0  ops      slack/vercel:#ops  paused: Vercel's Slack app can no longer
 
 A mirror that isn't running gives way to one asked for again in the same
 channel. So once the app is back in the Slack channel, a paused mirror starts
-again with the `vb sync` that made it, accepted like a new one. One whose
+again with the `board sync` that made it, accepted like a new one. One whose
 Slack channel is shared with another organization doesn't, for as long as the
 channel is shared.
 

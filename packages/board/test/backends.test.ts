@@ -173,7 +173,7 @@ describe('a board on http()', () => {
     expect(await project.discovery()).toMatchObject({ url: BOARD_URL, audience: BOARD_URL })
   })
 
-  it('reaches the board it uses with the credentials `vb` finds, minting one for that board', async () => {
+  it('reaches the board it uses with the credentials `board` finds, minting one for that board', async () => {
     const { remote } = await team()
     await signedIn([BOARD_URL])
     const seen: string[] = []

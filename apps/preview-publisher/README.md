@@ -3,7 +3,7 @@
 A static Vercel project that serves an installable `board.tgz` for each
 commit. Open the **vboard-preview-publisher** deployment on a PR, copy its
 install command into the application, and commit the application's updated
-`package.json` and lockfile. Its `npx` line runs that build's `vb` without
+`package.json` and lockfile. Its `npx` line runs that build's `board` without
 installing it.
 
 The install page uses `VERCEL_URL`, the unique deployment URL, even when it's
@@ -59,7 +59,7 @@ For a deployed preview, set `DEPLOYMENT_URL` to its full HTTPS URL, and
 optionally `EXPECTED_COMMIT` to the PR's head SHA to check provenance. The smoke
 check makes unauthenticated requests, rejects redirects, checks the tarball's
 integrity, and installs its URL in a temporary npm project. It imports
-`@vercel/board` and `@vercel/board/backend-local`, runs `vb --version`, and
+`@vercel/board` and `@vercel/board/backend-local`, runs `board --version`, and
 checks that the docs and the inspector's bundle shipped.
 
 The build packs `packages/board` with `pnpm pack`, whose `prepack` builds it.

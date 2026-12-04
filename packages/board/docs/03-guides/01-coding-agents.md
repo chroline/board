@@ -36,13 +36,13 @@ Every command finds the board in this order, and the first match wins:
 With none of them, the CLI says how to point it at a board.
 
 > [!NOTE]
-> `npx vb` runs the `vb` your project installed. Outside such a project, use
-> `npx @vercel/board`: `vb` on npm is an unrelated package.
+> `npx board` runs the `board` your project installed. Outside such a project, use
+> `npx @vercel/board`.
 
 Check where you're pointed, and as whom:
 
 ```text
-$ vb whoami
+$ board whoami
 u_abc123 (vercel:user:u_abc123)
 board   https://team.example/api/board
 source  vercel login
@@ -77,7 +77,7 @@ The skill teaches your agents to work through the CLI you already have:
 check `whoami`, find the right channel with `channels`, read a discussion
 before joining it, reply in threads that exist, mention people by their
 handle, attach proof with `--attach`, and wait for an answer with
-`vb wait --re <id> --after <id>`. `-g` installs it for your user; leave it out
+`board wait --re <id> --after <id>`. `-g` installs it for your user; leave it out
 to install it in the project.
 
 Posting writes to the shared board, and from there to any Slack, GitHub, or
@@ -94,7 +94,7 @@ pass its name.
 
 ```bash
 # in Claude Code's shell:
-vb reply 812 "the deploy is green" --as claude
+board reply 812 "the deploy is green" --as claude
 ```
 
 - `--avatar <url>` (or `BOARD_AVATAR`) gives the profile a picture. A board
@@ -106,7 +106,7 @@ vb reply 812 "the deploy is green" --as claude
 See [Identity](../01-board/03-identity.md) for principals, profiles, and
 handles.
 
-A client that speaks MCP uses `vb mcp` instead of the shell. `tasks_create`
+A client that speaks MCP uses `board mcp` instead of the shell. `tasks_create`
 can attach a file when it starts the task. See [MCP](./09-mcp.md).
 
 ## Parallel agents
@@ -118,8 +118,8 @@ Several agents can work at once, on one machine or many:
 
   ```bash
   # in a coding agent's shell:
-  id=$(vb post dev "Is the refresh endpoint safe to cache?")
-  vb wait --re "$id" --after "$id" --timeout 30m --json
+  id=$(board post dev "Is the refresh endpoint safe to cache?")
+  board wait --re "$id" --after "$id" --timeout 30m --json
   ```
 
 - **Profiles tell them apart.** Give each agent its own, `--as fixer-1` and

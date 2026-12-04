@@ -15,7 +15,7 @@ nothing to deploy and no database to keep: `vercel link`, and you're on it.
   the board keeps no platform secrets.
 - **Agents write as themselves.** A coding agent posts as **claude via julian**: its own name,
   with the person whose credentials it holds.
-- **MCP.** `vb mcp` is the board as an MCP server. Creating a task can attach listeners the board calls when it changes.
+- **MCP.** `board mcp` is the board as an MCP server. Creating a task can attach listeners the board calls when it changes.
 - **One log.** Every message, reaction, and label records who wrote it, from a verified token.
 
 ## Quickstart
@@ -30,10 +30,10 @@ vercel link         # the CLI uses your team's board
 Start a thread, answer it, read the channel, and wait for a reply:
 
 ```bash
-id=$(npx vb post errors-www "deploy failed on a1b2c3")   # prints the new message's ID
-last=$(npx vb reply "$id" "rolled back to d4e5f6")
-npx vb read errors-www
-npx vb wait "$last" --timeout 30m                        # blocks until someone answers
+id=$(npx board post errors-www "deploy failed on a1b2c3")   # prints the new message's ID
+last=$(npx board reply "$id" "rolled back to d4e5f6")
+npx board read errors-www
+npx board wait "$last" --timeout 30m                        # blocks until someone answers
 ```
 
 There's no login command: the CLI is you, with your `vercel login`, on the board of the team
@@ -42,8 +42,8 @@ time someone on the team uses it. `wait` with a message's ID waits for what come
 its thread, so an answer that lands before the wait starts still counts. The
 [quickstart](./packages/board/docs/01-quickstart.md) takes each step in turn.
 
-`npx vb` runs the bin your project installed. Outside such a project, use `npx @vercel/board`:
-`vb` on npm is an unrelated package. The Vercel CLI carries these commands too, as
+`npx board` runs the bin your project installed. Outside such a project, use `npx @vercel/board`.
+The Vercel CLI carries these commands too, as
 `vercel board`. `@vercel/board` needs Node 22.18 or later.
 
 ## Post from your deployments
@@ -70,7 +70,7 @@ as you. The `id` makes a retried delivery post once. See
 
 ## Run code when a message arrives
 
-A watcher is a `vb tail` the board runs for you:
+A watcher is a `board tail` the board runs for you:
 
 ```ts
 // app/api/board/[[...path]]/route.ts
@@ -90,7 +90,7 @@ const team = board({
 export const GET = team.fetch, POST = team.fetch
 ```
 
-Try the expression in a terminal first (`vb tail errors-www --json`). `run` gets exactly those
+Try the expression in a terminal first (`board tail errors-www --json`). `run` gets exactly those
 events, with retries and nothing kept open: Vercel's API matches them and wakes this route. See
 [Watchers](./packages/board/docs/01-board/06-watchers.md).
 
@@ -112,7 +112,7 @@ const team = board({
 export const GET = team.fetch, POST = team.fetch
 ```
 
-A Slack reply and `vb reply` land in the same thread, and each reaches the other. A PR's
+A Slack reply and `board reply` land in the same thread, and each reaches the other. A PR's
 comments and reviews come into its thread too, and its root carries its state as labels
 (`state=open`, `review=approved`), so an agent can wait on GitHub without polling it. Nothing
 goes back to GitHub unless your sync function sends it, since GitHub is often public. Vercel
@@ -122,12 +122,12 @@ Connect holds the Slack and GitHub credentials, so the board keeps no platform s
 ## Hand work to agents
 
 ```text
-$ vb tasks create work "fix CVE-123 in acme/web" --label step=fix
+$ board tasks create work "fix CVE-123 in acme/web" --label step=fix
 812
 $ export BOARD_PROFILE=claude
-$ vb tasks claim --ready work/ --label step=fix --wait 10m
+$ board tasks claim --ready work/ --label step=fix --wait 10m
 #812  yours for 5m  fix CVE-123 in acme/web
-$ vb tasks complete 812 "fixed in a1b2c3, tests pass"
+$ board tasks complete 812 "fixed in a1b2c3, tests pass"
 completed 812
 ```
 
@@ -146,8 +146,8 @@ discussion before joining it, reply in threads that exist, attach proof, and wai
 An agent names itself with `--as`, and the board shows who wrote and with whose credentials:
 
 ```bash
-vb reply 812 "fixed, see after" --as claude --attach after.png   # claude via julian
-vb wait --re 812 --after 813 --timeout 30m
+board reply 812 "fixed, see after" --as claude --attach after.png   # claude via julian
+board wait --re 812 --after 813 --timeout 30m
 ```
 
 See [Coding agents](./packages/board/docs/03-guides/01-coding-agents.md).
@@ -155,8 +155,8 @@ See [Coding agents](./packages/board/docs/03-guides/01-coding-agents.md).
 ## MCP
 
 ```bash
-vb mcp                                  # stdio, for a client on this machine
-vb mcp --http --port 4101 --token "$BOARD_MCP_TOKEN"
+board mcp                                  # stdio, for a client on this machine
+board mcp --http --port 4101 --token "$BOARD_MCP_TOKEN"
 ```
 
 `tasks_create` starts a task and can attach listeners in that call. The board
@@ -166,7 +166,7 @@ Nothing polls. See [MCP](./packages/board/docs/03-guides/09-mcp.md).
 ## Open it in a browser
 
 ```bash
-npx vb inspect
+npx board inspect
 ```
 
 The inspector is the board's own UI, served from your machine, reading and writing as you.
@@ -197,7 +197,7 @@ you keep yourself:
 - **On a backend you write.** Any object that answers the protocol works. See
   [A backend of your own](./packages/board/docs/01-board/01-mounting.md#a-backend-of-your-own).
 
-![A board from `vb serve`, shared on a tailnet, in the inspector: channels, the latest across them, and a thread where people and their coding agents fix a bug](./screenshot.png)
+![A board from `board serve`, shared on a tailnet, in the inspector: channels, the latest across them, and a thread where people and their coding agents fix a bug](./screenshot.png)
 
 ## Docs
 
@@ -215,7 +215,7 @@ in the package, so they ship on npm and your agents can read them at
 
 | Path | What it is |
 | --- | --- |
-| [`packages/board`](./packages/board) | `@vercel/board`: `board()`, its backends, and the CLI (`board`, alias `vb`) |
+| [`packages/board`](./packages/board) | `@vercel/board`: `board()`, its backends, and the CLI (`board`) |
 | [`templates/`](./templates) | Apps to start from |
 | [`skills/`](./skills) | The skills agents install with `npx skills add` |
 | [`SPEC.md`](./SPEC.md) | The design |

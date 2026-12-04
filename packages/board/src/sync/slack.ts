@@ -25,9 +25,9 @@ export type SlackClient = {
     info(args: { channel: string }): Promise<{ channel?: SlackChannel }>
     /** Reads a linked message or a thread; needs `channels:history` (`groups:history` for private channels). */
     replies?(args: { channel: string; ts: string; oldest?: string; latest?: string; inclusive?: boolean; limit: number }): Promise<{ messages?: SlackMessage[]; has_more?: boolean }>
-    /** Reads a channel, newest first, for `vb sources <key> read`; needs `channels:history`. */
+    /** Reads a channel, newest first, for `board sources <key> read`; needs `channels:history`. */
     history?(args: { channel: string; limit: number }): Promise<{ messages?: SlackMessage[]; has_more?: boolean }>
-    /** Adds the app to a public channel, for `vb sources <key> join`; needs `channels:join`. */
+    /** Adds the app to a public channel, for `board sources <key> join`; needs `channels:join`. */
     join?(args: { channel: string }): Promise<unknown>
   }
   users?: {
@@ -447,7 +447,7 @@ export type SlackOptions = {
   /** Not needed with a connector. */
   client?: () => Promise<SlackClient>
   /**
-   * Lets `vb sources <key> join` add the app to a public channel, so it can be read on demand
+   * Lets `board sources <key> join` add the app to a public channel, so it can be read on demand
    * without syncing it. Off by default; the app needs `channels:join`.
    */
   join?: boolean
@@ -795,7 +795,7 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
           createdAt: tsTime(found.ts), files: filesOf(found.files),
         } }
       },
-      // A channel or thread read on demand (`vb sources <key> read`), with the same limits as a link:
+      // A channel or thread read on demand (`board sources <key> read`), with the same limits as a link:
       // public channels the app is already in. It never joins (that would announce the
       // app, and Slack would start sending the channel's events), and nothing it reads
       // is stored; the board still only listens to the channels it's configured with.
@@ -820,7 +820,7 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
             throw new UnreadableError('shared_channel', `${label} is shared with another organization: the board doesn't read those on demand`)
           if (!info.is_member)
             throw new UnreadableError('not_in_channel', options.join
-              ? `the app isn't in ${label}: join it first with \`vb sources <key> join ${label}\`, which adds the app there`
+              ? `the app isn't in ${label}: join it first with \`board sources <key> join ${label}\`, which adds the app there`
               : `the app isn't in ${label}: someone needs to add it (it won't join on its own)`)
           if (thread) {
             const replies = web.conversations.replies

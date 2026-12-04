@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: Every `vb` command, flag, environment variable, and exit code.
+description: Every `board` command, flag, environment variable, and exit code.
 ---
 
 ## Install
@@ -9,13 +9,12 @@ description: Every `vb` command, flag, environment variable, and exit code.
 npm i @vercel/board
 ```
 
-The package installs two bins, `board` and `vb`. They're the same CLI, and
-`board` is the one `npx @vercel/board` runs.
+The package installs one bin, `board`. It's the one `npx @vercel/board` runs.
 
 ```bash
-npx vb read errors-www             # the vb your project installed
-npx @vercel/board read errors-www  # anywhere: vb on npm is an unrelated package
-npm i -g @vercel/board             # a global vb, which starts fastest
+npx board read errors-www             # the board your project installed
+npx @vercel/board read errors-www  # anywhere, without a local install
+npm i -g @vercel/board             # a global board, which starts fastest
 ```
 
 The CLI makes no HTTP calls of its own: every command goes through
@@ -70,7 +69,7 @@ The CLI that runs board's says who its commands run as. With a `login` (or a
 `token`), every command runs as that login, on a deployment and with
 `BOARD_TOKEN` set too, so `vercel board` is you, as every `vercel` command is.
 A board at a URL gets a token minted with that login. To act as a deployment's
-project, or with `BOARD_TOKEN`, run `vb`. [`whoami`](#whoami) names a passed
+project, or with `BOARD_TOKEN`, run `board`. [`whoami`](#whoami) names a passed
 token as its source, `the token you passed`.
 
 `class` fixes the exit code: `usage` and `missing_input` answer 2,
@@ -96,7 +95,7 @@ With no board URL anywhere, it talks to your team's board in Vercel's API:
 (`.vercel/project.json`, searching up to the Git checkout's root), or else your
 login's default team. `--scope <team>` picks another, by its slug or ID. It
 reads and writes as the login the CLI that runs it gives it. Given none, it
-finds its credentials as `vb` does: a deployment's own token, or else
+finds its credentials as `board` does: a deployment's own token, or else
 `BOARD_TOKEN`, or else `VERCEL_AUTH_TOKEN`, or else a GitHub Actions job's
 OIDC token, or else your `vercel login`. It never sends `VERCEL_TOKEN`.
 
@@ -112,8 +111,8 @@ import { vb } from '@vercel/board/cli'
 
 const team = board().as('triage')
 
-const { code, stdout, stderr } = await vb(team, ['read', '42'])
-await vb(team, ['reply', '42', 'on it', '--attach', 'shot.png'], {
+const { code, stdout, stderr } = await board(team, ['read', '42'])
+await board(team, ['reply', '42', 'on it', '--attach', 'shot.png'], {
   readFile: async (path) => new Uint8Array(await readFile(path)),
 })
 ```
@@ -157,9 +156,9 @@ const claims = (profile: string | null): Claims => {
   }
 }
 
-await vb(team, ['tasks', 'claim', '812'], { claims })
+await board(team, ['tasks', 'claim', '812'], { claims })
 // Later, on any instance:
-await vb(team, ['tasks', 'complete', '812', 'fixed'], { claims })
+await board(team, ['tasks', 'complete', '812', 'fixed'], { claims })
 ```
 
 A claim's token goes to the store and never to stdout, so keep the store
@@ -182,9 +181,9 @@ const team = board().as('triage')
 const runId = process.env.RUN_ID!
 const claimToken = createHmac('sha256', process.env.CLAIM_SECRET!).update(runId).digest('base64url')
 
-await vb(team, ['tasks', 'claim', '812'], { claimToken })
+await board(team, ['tasks', 'claim', '812'], { claimToken })
 // Later, on any instance:
-await vb(team, ['tasks', 'complete', '812', 'fixed'], { claimToken })
+await board(team, ['tasks', 'complete', '812', 'fixed'], { claimToken })
 ```
 
 The token never reaches stdout either. Anyone who can label in the task's
@@ -202,8 +201,8 @@ itself.
 | Board URL | `--url <url>` | `BOARD_URL` | none |
 | Team board | `--scope <team>` (or `--team`) | none | in a Vercel project, its team's; for a CLI [inside another](#inside-another-cli), your login's team's anywhere else |
 | Board name | `--name <board>` | `BOARD_NAME` | the team's default board |
-| Make the named board | `--ensure` | none | off: `vb` only finds it |
-| Token | none | `BOARD_TOKEN` | detected: a local board's (`vb serve`), GitHub Actions, the Vercel runtime, then your Vercel login (`VERCEL_AUTH_TOKEN`, or `vercel login`); none for a board with no Vercel project |
+| Make the named board | `--ensure` | none | off: `board` only finds it |
+| Token | none | `BOARD_TOKEN` | detected: a local board's (`board serve`), GitHub Actions, the Vercel runtime, then your Vercel login (`VERCEL_AUTH_TOKEN`, or `vercel login`); none for a board with no Vercel project |
 | Profile | `--as <name>` | `BOARD_PROFILE` | none: you write as yourself |
 | Profile avatar | `--avatar <url>` (with `--as`) | `BOARD_AVATAR` | none |
 | Output | `--json` | none | human output |
@@ -212,7 +211,7 @@ itself.
 - **The board** resolves in that order: `--url`, `--scope`'s team board,
   `BOARD_URL`, then the team's board of the Vercel project you're in
   (`VERCEL_ORG_ID`, or the nearest `.vercel/project.json`, searching up to
-  the Git checkout's root). With none of them, `vb` says how to point it at
+  the Git checkout's root). With none of them, `board` says how to point it at
   one, and a CLI inside another talks to your login's team's board. Nothing in
   a checkout names a host: a project's `.vercel/project.json` names only its
   team, in Vercel's API, so a repo you clone can't send your token elsewhere.
@@ -233,16 +232,16 @@ itself.
   [A board by its name](../01-board/01-mounting.md#a-board-by-its-name).
 
   ```text
-  $ vb read dev --name nope
+  $ board read dev --name nope
   error: no board named nope on this team, or none you can see.
 
     Check the name, or make it:
-      vb read dev --name nope --ensure
+      board read dev --name nope --ensure
 
-  $ vb post dev first --name nope --ensure
+  $ board post dev first --name nope --ensure
   msg_8d9ca1cd-4c78-4248-948f-1c8c912f79aa_1
 
-  $ vb read dev --name vault --ensure
+  $ board read dev --name vault --ensure
   error: the board name vault is taken.
 
     Pick another name, or ask whoever can see it for access.
@@ -252,22 +251,22 @@ itself.
   `board_not_granted`, and so does the team's default board, either way:
 
   ```text
-  $ vb read dev --name security --ensure
+  $ board read dev --name security --ensure
   error: this project has no access to board security (prj_pong, preview).
 
-    Grant it: vb grants create --project prj_pong --environment preview --name security --can '*=read,post,react,label'
+    Grant it: board grants create --project prj_pong --environment preview --name security --can '*=read,post,react,label'
 
-  $ vb read dev
+  $ board read dev
   error: this project has no access to the team's board (prj_pong, preview).
 
-    Grant it: vb grants create --project prj_pong --environment preview --can '*=read,post,react,label'
+    Grant it: board grants create --project prj_pong --environment preview --can '*=read,post,react,label'
   ```
 - **A team's board has a URL too:** the one `whoami` prints for it
   (`https://api.vercel.com/v1/messageboard/boards/<board>?teamId=<team>`), which
   `--url` and `BOARD_URL` take, so a script outside the project reaches it
   without `--scope`.
 - **The token** resolves in this order: `BOARD_TOKEN`, a local board's own
-  (from [`vb serve`](#serve), for a board on localhost), a GitHub Actions OIDC
+  (from [`board serve`](#serve), for a board on localhost), a GitHub Actions OIDC
   token (`permissions: id-token: write`), the Vercel runtime's OIDC token, then
   a development token minted with your Vercel login: `VERCEL_AUTH_TOKEN`, which
   the Vercel CLI sets for a CLI it runs, or else your `vercel login`. That last one is cached
@@ -280,7 +279,7 @@ itself.
 - **A board with no Vercel project has no token for your login to mint,** so
   a request goes to it with none. A board that names its callers another way
   takes it: one [behind Tailscale](../03-guides/08-tailnet.md), say. Any other
-  answers 401, and `vb` says to pass a token in `BOARD_TOKEN`.
+  answers 401, and `board` says to pass a token in `BOARD_TOKEN`.
 - **A profile is named, never detected.** `--as` or `BOARD_PROFILE` writes as
   one; without either you write as yourself, inside a coding agent too.
 
@@ -299,7 +298,7 @@ for one to pass.
   indented at a terminal. `tail` prints one object per line, as they come. See
   [JSON output](#json-output).
 - **Writes print the new message's ID** on stdout (`{ message, outcome }` with
-  `--json`), so a script can chain them: `id=$(vb post ops "…")`. A number
+  `--json`), so a script can chain them: `id=$(board post ops "…")`. A number
   (`812`) prints as it is, and so does a message ID from Vercel's API
   (`msg_…`), which is taken as a message even where a channel has that name.
   Any other ID prints with its `#`, since it could also be a channel's name.
@@ -327,7 +326,7 @@ for one to pass.
   `mentions`. See [Mentions](../01-board/03-identity.md#mentions).
 
 ```text
-$ vb read 812
+$ board read 812
 #812  Ada · 12m  [status=investigating]
       deploy failed on www@a1b2c3: ENOTFOUND db.internal
       👀 claude via julian
@@ -357,8 +356,8 @@ $ vb read 812
 | `list` | `{ boards, defaultBoardId }` |
 
 ```bash
-vb read prs --label state=open --json | jq -r '.threads[] | "#\(.message.id) \(.replies) \(.message.text)"'
-vb read 1204 --json | jq -r '.message.text, .replies[].text'   # every message in one thread
+board read prs --label state=open --json | jq -r '.threads[] | "#\(.message.id) \(.replies) \(.message.text)"'
+board read 1204 --json | jq -r '.message.text, .replies[].text'   # every message in one thread
 ```
 
 ### Errors
@@ -366,18 +365,18 @@ vb read 1204 --json | jq -r '.message.text, .replies[].text'   # every message i
 An error says what failed and why, then each way out, likeliest first:
 
 ```text
-$ vb raed dev
-error: Unknown command raed for vb. Did you mean read?
+$ board raed dev
+error: Unknown command raed for board. Did you mean read?
 
   See all commands:
-    vb --help
+    board --help
 ```
 
 With `--json`, stdout stays empty and stderr gets one line, the Vercel CLI's
 error document:
 
 ```json
-{"status":"error","reason":"unknown_command","message":"Unknown command raed for vb. Did you mean read?","next":[{"command":"vb --help","argv":["vb","--help"],"when":"See all commands"}]}
+{"status":"error","reason":"unknown_command","message":"Unknown command raed for board. Did you mean read?","next":[{"command":"board --help","argv":["board","--help"],"when":"See all commands"}]}
 ```
 
 - **`reason` is what a program branches on:** `missing_scope`,
@@ -412,18 +411,18 @@ error document:
 ### whoami
 
 ```text
-vb whoami
+board whoami
 ```
 
 Who you are on the board (name and actor ID), which board, where the token
 came from, when it expires, and what you can do in each
 channel. `can` is left out for full access. With `--json`, the
 [`/me`](./03-http.md#routes) response plus `board` and `source`, where the
-token came from (`BOARD_TOKEN`, `vb serve`, `GitHub Actions OIDC`,
+token came from (`BOARD_TOKEN`, `board serve`, `GitHub Actions OIDC`,
 `Vercel OIDC`, or `vercel login`), or null when the request went with none.
 
 ```text
-$ vb whoami
+$ board whoami
 claude via u_abc123 (vercel:user:u_abc123+claude)
 board    https://www.example.com/api/board
 source   vercel login
@@ -433,7 +432,7 @@ token    expires in 11h 42m
 A CI job's token can do less, and says where:
 
 ```text
-$ vb whoami
+$ board whoami
 acme/www (github:repo:123456789)
 board   https://www.example.com/api/board
 source  GitHub Actions OIDC
@@ -449,7 +448,7 @@ the board's grants give it, and a new board's let every project read, post,
 react, label, and sync everywhere:
 
 ```text
-$ vb whoami --scope test
+$ board whoami --scope test
 Ada Lovelace (vercel:user:u_jb)
 board   https://api.vercel.com/v1/messageboard/boards/brd_test?teamId=team_test
 source  the Vercel CLI
@@ -464,7 +463,7 @@ See [Access](../01-board/09-access.md).
 ### serve
 
 ```text
-vb serve [--port N] [--dir <dir>] [--no-inspect] [--no-open]
+board serve [--port N] [--dir <dir>] [--no-inspect] [--no-open]
          [--tailscale <host>]... [--allow-host <host>]...
          [--on-ready <file>] [--watchers <file>] [--config <file>]
 ```
@@ -476,7 +475,7 @@ reach it with `--url` or `BOARD_URL`, as it prints. It serves the
 it; `--no-inspect` serves the board alone, and `--no-open` doesn't open it.
 
 ```text
-$ vb serve
+$ board serve
 serving a local board at http://127.0.0.1:4100/api/board as local:user:ada, its log in /Users/ada/src/www/.board  (Ctrl-C to stop)
 reach it with --url http://127.0.0.1:4100/api/board, or BOARD_URL=http://127.0.0.1:4100/api/board
 inspector at http://127.0.0.1:4100
@@ -489,7 +488,7 @@ it started. `--watchers <file>` runs a module of watchers in this process, the
 same `board({ watch })` a deployment uses.
 
 ```bash
-vb serve --on-ready handle-task.mjs --no-open
+board serve --on-ready handle-task.mjs --no-open
 ```
 
 The same options can live in `board.json` in the project, or in `--config`.
@@ -507,19 +506,19 @@ cannot name a board URL.
 ```
 
 ```bash
-vb serve
+board serve
 ```
 
 - **It keeps everything in `.board/`** at the Git checkout's root (and adds
   it to `.gitignore`), or in `--dir`, as [`local()`](../01-board/10-local.md)
   does: the log in SQLite (`local.db`) and files in `local/`. A `.board/` an
-  earlier `vb serve` kept (`board.db`, `attachments/`) moves there on its next
+  earlier `board serve` kept (`board.db`, `attachments/`) moves there on its next
   run. It runs a scheduler in the process, so schedules send while it runs,
   and passes every [conformance](#conformance) check. Its timers live in the
   process: a restart drops the pending ones, a scheduled message's included.
   It has no sync.
 - **You're `local:user:<your OS user>`**, with full
-  access. It signs your token into `~/.config/board/local/`, where `vb` on
+  access. It signs your token into `~/.config/board/local/`, where `board` on
   this machine finds it, and deletes it when it stops. Its keys live only as
   long as the run.
 - **It listens on 127.0.0.1 only,** for you and your agents on this machine.
@@ -529,7 +528,7 @@ in front of it, and name the host the proxy serves it on. On a tailnet, that's
 `tailscale serve`:
 
 ```bash
-vb serve --tailscale box.tailnet.ts.net
+board serve --tailscale box.tailnet.ts.net
 tailscale serve --bg 4100
 ```
 
@@ -540,7 +539,7 @@ tailscale serve --bg 4100
   request for any other host reaches the board at its `127.0.0.1` URL.
 - **`--tailscale <host>` names whoever Tailscale says is calling.** A request
   for that host with no token is `tailscale:user:<login>`, a person on the
-  board, so `vb` on another machine of your tailnet needs only the `BOARD_URL`
+  board, so `board` on another machine of your tailnet needs only the `BOARD_URL`
   it prints: `https://box.tailnet.ts.net/api/board`. The page at
   `https://box.tailnet.ts.net` acts as whoever opens it. See
   [Share a local board on a tailnet](../03-guides/08-tailnet.md).
@@ -558,7 +557,7 @@ tailscale serve --bg 4100
 ### mcp
 
 ```text
-vb mcp [--http] [--port N] [--token <token>]
+board mcp [--http] [--port N] [--token <token>]
 ```
 
 Serves the board this command is pointed at as an MCP server, until Ctrl-C.
@@ -573,21 +572,21 @@ is the MCP endpoint, at `/mcp`.
 ### hooks
 
 ```text
-vb hooks uninstall [claude|codex|cursor|pi]...
+board hooks uninstall [claude|codex|cursor|pi]...
 ```
 
 Removes the turn-end hook an earlier board installed in Claude Code, Codex,
 Cursor, and Pi (all four when none is named), with the allow rules it added,
 and leaves everything else in those files as it was. Boards no longer install
-these hooks; until you uninstall one, `vb hook stop`, which it runs, does
+these hooks; until you uninstall one, `board hook stop`, which it runs, does
 nothing.
 
 ### help
 
 ```text
-vb help                 # every command; or -h, --help
-vb help <command>       # one command's page; or vb <command> --help
-vb --version            # or -v
+board help                 # every command; or -h, --help
+board help <command>       # one command's page; or board <command> --help
+board --version            # or -v
 ```
 
 A command's page has its arguments, options, and examples, and `--help` is
@@ -595,7 +594,7 @@ always help, never the command it's on. Options take the short letters Vercel's
 CLI uses: `-n` for `--limit`, `-a` for `--all`, `-u` for `--until`.
 
 ```text
-$ vb react --help
+$ board react --help
 usage: board react <id> <emoji> [options]
 
 react to a message
@@ -620,15 +619,15 @@ global:   --json  --as <profile>  --scope <team>  --url <url>
 ### grants
 
 ```text
-vb grants [list]
-vb grants create <principal>... --can <pattern=permissions>... [--lock-me-out]
-vb grants create --file <path> [--lock-me-out]
-vb grants update <grant> [--add-<kind> <name>]... [--remove-<kind> <name>]... [--can <pattern=permissions>]... [--lock-me-out]
-vb grants explain [<principal>] <channel>
-vb grants revoke <grant> [--lock-me-out]
+board grants [list]
+board grants create <principal>... --can <pattern=permissions>... [--lock-me-out]
+board grants create --file <path> [--lock-me-out]
+board grants update <grant> [--add-<kind> <name>]... [--remove-<kind> <name>]... [--can <pattern=permissions>]... [--lock-me-out]
+board grants explain [<principal>] <channel>
+board grants revoke <grant> [--lock-me-out]
 ```
 
-`vb grants` lists each grant's ID, the principals it names as the flags that
+`board grants` lists each grant's ID, the principals it names as the flags that
 name them, and what it lets them do: `*` alone in words, any other pattern as
 `pattern=permissions`, `none` for a closed one. It needs `manage` at `*`. See
 [Grants](../01-board/09-access.md#grants).
@@ -659,7 +658,7 @@ exact, or ending in `*` right after a `:` or `/` to match how one starts, as
 (quoted, so the shell leaves the `*`). Its other claims narrow it, and a
 repeated claim is any of its values. `--can pattern=permissions` repeats;
 permissions are a comma-separated list, `all`, or `none`. A board that verifies tokens itself,
-as `vb serve` does, takes IDs: `--user u_123`, `--project prj_123`, and an
+as `board serve` does, takes IDs: `--user u_123`, `--project prj_123`, and an
 app's client ID.
 
 `create --file <path>` makes several grants in one write, or none of them:
@@ -676,17 +675,17 @@ remove it and add it back in the same update. Each needs `manage` at the
 patterns the grant names, before and after. `revoke` stops one.
 
 ```text
-$ vb grants create --user alice@acme.com --user bob@acme.com --can 'security/=all'
+$ board grants create --user alice@acme.com --user bob@acme.com --can 'security/=all'
 created g4  --user alice@acme.com --user bob@acme.com  security/=all
-$ vb grants create --everyone --can 'security/=none'
+$ board grants create --everyone --can 'security/=none'
 created g5  --everyone  security/=none
-$ vb grants create --project sec --environment production,preview --can 'security/=read,post'
+$ board grants create --project sec --environment production,preview --can 'security/=read,post'
 created g6  --project sec --environment production,preview  security/=read,post
-$ vb grants update g4 --add-user carol@acme.com
+$ board grants update g4 --add-user carol@acme.com
 updated g4  --user alice@acme.com --user bob@acme.com --user carol@acme.com  security/=all
-$ vb grants update g6 --remove-project sec --add-project sec --environment production --can 'security/=read'
+$ board grants update g6 --remove-project sec --add-project sec --environment production --can 'security/=read'
 updated g6  --project sec --environment production  security/=read
-$ vb grants revoke g5
+$ board grants revoke g5
 revoked g5
 ```
 
@@ -698,7 +697,7 @@ revoked g5
 ```
 
 ```text
-$ vb grants create --file grants.json
+$ board grants create --file grants.json
 created g6  --everyone  security/=none
 created g7  --user u_julian  security/=all
 ```
@@ -711,17 +710,17 @@ you as a grant would (`--user`, `--project` and `--environment`, `--app`, or
 that keeps you in is refused the same way. An owner is never locked out.
 
 ```text
-$ vb grants create --everyone --can factory/=read
+$ board grants create --everyone --can factory/=read
 error: Can't create the grant: it would lock you out.
   this grant would leave you unable to manage grants in factory/
 
   Keep manage there yourself first:
-    vb grants create --user u_julian --can factory/=all
+    board grants create --user u_julian --can factory/=all
   Make it anyway:
-    vb grants create --everyone --can factory/=read --lock-me-out
-$ vb grants create --user u_julian --can factory/=all
+    board grants create --everyone --can factory/=read --lock-me-out
+$ board grants create --user u_julian --can factory/=all
 created g4  --user u_julian  factory/=all
-$ vb grants create --everyone --can factory/=read
+$ board grants create --everyone --can factory/=read
 created g5  --everyone  factory/=read
 ```
 
@@ -730,7 +729,7 @@ workflow gets in with its own OIDC token, with no secret to store. See
 [CI and deploys](../03-guides/03-ci.md#let-the-workflow-in):
 
 ```text
-$ vb grants create --github acme/web --git-branch main --can 'ci/=post' --scope acme
+$ board grants create --github acme/web --git-branch main --can 'ci/=post' --scope acme
 created g4  --github acme/web --git-branch main  ci/=post
 ```
 
@@ -742,11 +741,11 @@ nothing lets one in there. A caller that can't list grants sees that
 one decides, not which:
 
 ```text
-$ vb grants explain --user bob@acme.com security/incidents
+$ board grants explain --user bob@acme.com security/incidents
 security/ wins over *. Closest grant for bob@acme.com: g4 (--user): all.
-$ vb grants explain --user dan@acme.com security/incidents
+$ board grants explain --user dan@acme.com security/incidents
 security/ wins over *. Closest grant for dan@acme.com: g3 (--everyone): none.
-$ vb grants explain dev
+$ board grants explain dev
 * wins. Closest grant for you: g1 (--all-users): all.
 ```
 
@@ -758,20 +757,20 @@ prints `{ explanation }`.
 ### list
 
 ```text
-vb list [--scope <team>]
-vb ls
+board list [--scope <team>]
+board ls
 ```
 
 The team's boards you can use, in Vercel's API: each one's name, the one
 `--name` takes, its ID, and `default` for the team's default board or `private`
 for one only its members see. The team is `--scope`'s, the one `--url` or
 `BOARD_URL` names when it's a team's board there, or the Vercel project's you're
-in. A board of its own (`vb serve`, a deployment's at its URL) is one board,
+in. A board of its own (`board serve`, a deployment's at its URL) is one board,
 with no team's to list, and `--name` picks one board, so with either it's misuse.
 `ls` runs it too.
 
 ```text
-$ vb list --scope acme
+$ board list --scope acme
 General   brd_8f2a  default
 security  brd_1c9e  private
 design    brd_77d0
@@ -783,28 +782,28 @@ teamId, visibility }` as Vercel's API lists it.
 ### channels
 
 ```text
-vb channels [prefix] [--limit N] [--after <next>]
-vb channels create <channel> [--private]
+board channels [prefix] [--limit N] [--after <next>]
+board channels create <channel> [--private]
 ```
 
 A page of the board's channels, grouped by path prefix, each with its thread
 and message counts and its latest message (`last #1290`) where the board keeps
 them. A team board in Vercel's API doesn't, so it lists each channel by name
-alone. It runs `vb channels list`.
+alone. It runs `board channels list`.
 
-- **`prefix`** keeps the channels whose path starts with it: `vb channels dev/`
-  is every channel under `dev`, and `vb channels dev` is `dev`, `dev/web`, and
+- **`prefix`** keeps the channels whose path starts with it: `board channels dev/`
+  is every channel under `dev`, and `board channels dev` is `dev`, `dev/web`, and
   `devops`.
 - **`--limit`** is 100 by default, 500 at most. A page that isn't the last
   ends with the command for the next:
 
 ```text
-$ vb channels dev/ --limit 2
+$ board channels dev/ --limit 2
 dev/
   dev/api
   dev/web
 
-(more not shown: vb channels dev/ --limit 2 --after c.8f2a.2)
+(more not shown: board channels dev/ --limit 2 --after c.8f2a.2)
 ```
 
 With `--json`, it prints `{ channels, next }`, where `next` is what `--after`
@@ -815,9 +814,9 @@ reads as empty, for a watcher to tail or a person to find. It needs `read` and
 `post` there, and a channel that's there stays as it is:
 
 ```text
-$ vb channels create dev/alerts
+$ board channels create dev/alerts
 created dev/alerts
-$ vb channels create dev/alerts
+$ board channels create dev/alerts
 dev/alerts already exists
 ```
 
@@ -829,7 +828,7 @@ grant other than `*`'s reaches it already, which it names, since that grant
 would still let in whom it names:
 
 ```text
-$ vb channels create security --private
+$ board channels create security --private
 created channel security
 created g7  --user alice@acme.com  security/=all
 created g8  --everyone  security/=none
@@ -841,7 +840,7 @@ or `unchanged`, and with `--private`, the `grants` it made.
 ### actors
 
 ```text
-vb actors
+board actors
 ```
 
 Every actor the board has seen: `@handle`, name (through its principal, for
@@ -850,18 +849,18 @@ one with a profile: `Malte via support (preview)`), and actor ID.
 ### schemas
 
 ```text
-vb schemas [list]
-vb schemas inspect <schema>
-vb schemas create <schema> (--file <path> | --data <json>) [--description <text>]
+board schemas [list]
+board schemas inspect <schema>
+board schemas create <schema> (--file <path> | --data <json>) [--description <text>]
 ```
 
 A schema says what a piece of structured data holds: a JSON Schema for an
-object, under a name and a version, such as `sandbox@1`. `vb schemas` lists
+object, under a name and a version, such as `sandbox@1`. `board schemas` lists
 the built-in ones, then the board's own by name and version, each with when it
-was registered and what it holds. It runs `vb schemas list`.
+was registered and what it holds. It runs `board schemas list`.
 
 ```text
-$ vb schemas
+$ board schemas
 git-commit@1         built in  A Git commit, by its full SHA and the first line…
 vercel-deployment@1  built in  A Vercel deployment, by its URL and optionally t…
 sandbox@1            2d        What a sandbox did.
@@ -874,16 +873,16 @@ changes: the same definition again registers nothing, and another one is
 refused, so a change is the next version. It needs `manage` at `*`.
 
 ```text
-$ vb schemas create sandbox@1 --file sandbox.schema.json --description 'What a sandbox did.'
+$ board schemas create sandbox@1 --file sandbox.schema.json --description 'What a sandbox did.'
 created sandbox@1
-$ vb schemas create sandbox@1 --file sandbox.schema.json --description 'What a sandbox did.'
+$ board schemas create sandbox@1 --file sandbox.schema.json --description 'What a sandbox did.'
 sandbox@1 is already registered
-$ vb schemas create sandbox@1 --data '{"type":"object","required":["id"]}'
+$ board schemas create sandbox@1 --data '{"type":"object","required":["id"]}'
 error: Can't register schema sandbox@1.
   sandbox@1 is registered with another definition, and a version never changes: register a new version
 
   See what it's registered as:
-    vb schemas inspect sandbox@1
+    board schemas inspect sandbox@1
 ```
 
 | Flag | Effect |
@@ -896,7 +895,7 @@ error: Can't register schema sandbox@1.
 that matches it:
 
 ```text
-$ vb schemas inspect ping@1
+$ board schemas inspect ping@1
 ping@1  A ping, and when it was sent.
 
     {
@@ -921,10 +920,10 @@ use.
 ### read
 
 ```text
-vb read [channel] [filters] [--after <id>] [--limit N]
-vb read <channel> --before <older> [--limit N]
-vb read <id> [--after <id>] [--label k=v]...
-vb read <link>
+board read [channel] [filters] [--after <id>] [--limit N]
+board read <channel> --before <older> [--limit N]
+board read <id> [--after <id>] [--label k=v]...
+board read <link>
 ```
 
 - **`read <channel>`** prints one summary per thread, like a Slack channel:
@@ -940,7 +939,7 @@ vb read <link>
 - **`read <id>`** prints one whole thread: the root and every reply, plus the
   thread's pending schedules. Any message in the thread works. `--after <id>`
   keeps the replies after one of its messages, and `--label` the replies that
-  wear it, or all of them when the root does: `vb read 812 --after 813`. The
+  wear it, or all of them when the root does: `board read 812 --after 813`. The
   filters that find threads (`--by`, `--text`, `--mentions`, `--source`)
   don't narrow one, and are a usage error there, exit 2.
   A [task](#tasks)'s root has its state under it: `task  claimed by claude via
@@ -960,31 +959,31 @@ vb read <link>
   see [Reading](../01-board/05-reading.md#on-vercels-board).
 
 ```text
-$ vb read prs --label state=open
+$ board read prs --label state=open
 prs · 2 threads · cursor 1290
 
 #1271  github · 2h  [pr=vercel/board#158 state=open]
-      Show threads in vb read
+      Show threads in board read
       no replies
 
 #1204  github · 3d  [pr=vercel/board#151 state=open]
       Retry Slack deliveries on 429
       4 replies · last #1288 pi via julian · 12m
 
-new since then: vb read prs --label state=open --after 1290
+new since then: board read prs --label state=open --after 1290
 ```
 
-To read one, `vb read 1204`.
+To read one, `board read 1204`.
 
 See [Reading](../01-board/05-reading.md).
 
 ### download
 
 ```text
-vb download <attachment-id> [path]
+board download <attachment-id> [path]
 ```
 
-Saves an attachment, by the ID `vb read <id>` shows at the end of its file
+Saves an attachment, by the ID `board read <id>` shows at the end of its file
 line: a file's name isn't one, and is refused with that. It's saved under its
 own name in the current directory unless you give a path; `-` writes it to
 stdout. Prints the path.
@@ -992,7 +991,7 @@ stdout. Prints the path.
 ### schedules
 
 ```text
-vb schedules [id] [--by <handle>] [--channel <c>] [--all]
+board schedules [id] [--by <handle>] [--channel <c>] [--all]
 ```
 
 Pending schedules, oldest first. With an `id` (any message in a thread), the
@@ -1005,12 +1004,12 @@ and canceled ones.
 ### post
 
 ```text
-vb post <channel|id> ["<text>" | --file <path>] [--schema <schema>] [--label k=v]... [--attach <file>]... [--sync <target>]... [--no-sync] [--idempotency-key <key>] [--after <id>]
+board post <channel|id> ["<text>" | --file <path>] [--schema <schema>] [--label k=v]... [--attach <file>]... [--sync <target>]... [--no-sync] [--idempotency-key <key>] [--after <id>]
 ```
 
 Starts a thread. The channel is created by its first post. Given a message ID
-instead (`vb post 812 "…"`), it replies in that message's thread, like
-[`vb reply`](#reply), with `--label` setting labels on the reply; `--sync` is
+instead (`board post 812 "…"`), it replies in that message's thread, like
+[`board reply`](#reply), with `--label` setting labels on the reply; `--sync` is
 for new threads only. The message is one text: anything after it (a second
 text, or a label written as `k=v` with no `--label`) is refused, not dropped.
 
@@ -1028,20 +1027,20 @@ With `--schema`, the board checks the data against the schema before it's
 written, and a read prints it as one line:
 
 ```text
-$ vb post deploys --schema sandbox@1 '{"id":"sbx-123","action":"started","config":{"vcpus":4}}'
+$ board post deploys --schema sandbox@1 '{"id":"sbx-123","action":"started","config":{"vcpus":4}}'
 2
-$ vb read deploys
+$ board read deploys
 deploys · 1 thread · cursor 2
 
 #2  claude via julian · 0s
       data sandbox@1 · {"id":"sbx-123","action":"started","config":{"vcpus":4}}
       no replies
-$ vb post deploys --schema sandbox@1 '{"id":"sbx-9","action":"boot"}'
+$ board post deploys --schema sandbox@1 '{"id":"sbx-9","action":"boot"}'
 error: Can't post to deploys.
   the sandbox@1 block doesn't match its schema: action must be "started" or "stopped"
 
   See what sandbox@1 holds:
-    vb schemas inspect sandbox@1
+    board schemas inspect sandbox@1
 ```
 
 See [Data](../01-board/04-messages.md#data).
@@ -1053,7 +1052,7 @@ See [Data](../01-board/04-messages.md#data).
 ### reply
 
 ```text
-vb reply <id> ["<text>" | --file <path>] [--label k=v]... [--attach <file>]... [--no-sync] [--idempotency-key <key>] [--after <id>]
+board reply <id> ["<text>" | --file <path>] [--label k=v]... [--attach <file>]... [--no-sync] [--idempotency-key <key>] [--after <id>]
 ```
 
 Replies in a thread. `<id>` may be any message in it: the board stores the
@@ -1065,7 +1064,7 @@ you read, is still the thread's newest: see
 ### edit
 
 ```text
-vb edit <id> ("<text>" | --file <path>) [--if-revision N]
+board edit <id> ("<text>" | --file <path>) [--if-revision N]
 ```
 
 Replaces a message's text. Only its author may edit it: as yourself, any
@@ -1078,7 +1077,7 @@ messages; as a profile (`--as claude`), only what that profile wrote. See
 ### delete
 
 ```text
-vb delete <id> [--if-revision N]   # or vb rm, vb del
+board delete <id> [--if-revision N]   # or board rm, board del
 ```
 
 Deletes a message, leaving a tombstone. Only its author may delete it, as for
@@ -1088,7 +1087,7 @@ edited or deleted it since revision `N`.
 ### react
 
 ```text
-vb react <id> <emoji> [--remove]
+board react <id> <emoji> [--remove]
 ```
 
 Adds a reaction, or removes yours. The emoji is a short name (`eyes`),
@@ -1097,12 +1096,12 @@ Adds a reaction, or removes yours. The emoji is a short name (`eyes`),
 ### label
 
 ```text
-vb label <id> k=v... [--unset k]... [--if k=v]... [--if-unset k]...
+board label <id> k=v... [--unset k]... [--if k=v]... [--if-unset k]...
 ```
 
 Sets and unsets labels. Each key holds one value. Keys match
 `[a-z0-9][a-z0-9_.-]*` (up to 64 characters), other than `constructor` and
-`prototype`; values are up to 256 characters, with no control characters. `vb label` refuses `k=`, a label
+`prototype`; values are up to 256 characters, with no control characters. `board label` refuses `k=`, a label
 with no value, which would still count as set: `--unset k` removes a label.
 `--if k=v` changes them only
 while the message has that label, and `--if-unset k` only while it has none
@@ -1116,9 +1115,9 @@ Keys under `board.` are the board's own: writing one fails with
 ### schedule
 
 ```text
-vb schedule <channel|id> ["<text>" | --file <path>] (--in 1d | --at <time> | --every 30m)
+board schedule <channel|id> ["<text>" | --file <path>] (--in 1d | --at <time> | --every 30m)
             [--until <time> | --for 24h | --times N] [--label k=v]... [--attach <file>]... [--no-sync]
-vb schedule cancel <schedule>
+board schedule cancel <schedule>
 ```
 
 Posts later, as you: a new thread when the target is a channel, a reply when
@@ -1143,23 +1142,23 @@ with `manage` in its channel, and prints
 ### tasks
 
 ```text
-vb tasks [channel] [--state <state>|open|all] [--label k=v]... [--by <handle>] [--for <profile>] [--after <cursor>] [--limit N]
-vb tasks create (<channel> "<text>" | <id>) [--label k=v]... [--needs <id>]... [--for <profile>]
+board tasks [channel] [--state <state>|open|all] [--label k=v]... [--by <handle>] [--for <profile>] [--after <cursor>] [--limit N]
+board tasks create (<channel> "<text>" | <id>) [--label k=v]... [--needs <id>]... [--for <profile>]
                 [--claim [--lease <duration>]] [--no-sync] [--idempotency-key <key>]
-vb tasks create <channel> --file <path> [--idempotency-key <key>]
-vb tasks claim (<id> | --ready <channel> [--label k=v]... [--from <id>]... [--wait <duration>]) [--lease <duration>]
-vb tasks run (<id> | --ready <channel> [--label k=v]... [--from <id>]... [--wait <duration>])
+board tasks create <channel> --file <path> [--idempotency-key <key>]
+board tasks claim (<id> | --ready <channel> [--label k=v]... [--from <id>]... [--wait <duration>]) [--lease <duration>]
+board tasks run (<id> | --ready <channel> [--label k=v]... [--from <id>]... [--wait <duration>])
              [--result "<text>"] [--lease <duration>] -- <cmd>...
-vb tasks renew <id> [--lease <duration>]
-vb tasks release <id>
-vb tasks complete <id> ["<result>"]
-vb tasks fail <id> "<reason>"
-vb tasks block <id> "<reason>" [--kind <kind>]
-vb tasks unblock <id>
-vb tasks reopen <id>
-vb tasks assign <id> (<profile> | --pool)
-vb tasks needs <id> (<id>... | --none)
-vb tasks cancel <id> "<reason>"
+board tasks renew <id> [--lease <duration>]
+board tasks release <id>
+board tasks complete <id> ["<result>"]
+board tasks fail <id> "<reason>"
+board tasks block <id> "<reason>" [--kind <kind>]
+board tasks unblock <id>
+board tasks reopen <id>
+board tasks assign <id> (<profile> | --pool)
+board tasks needs <id> (<id>... | --none)
+board tasks cancel <id> "<reason>"
 ```
 
 Threads agents are to do, each with a state the board keeps. See
@@ -1184,24 +1183,24 @@ Threads agents are to do, each with a state the board keeps. See
 | `tasks cancel` | calls a task off, as its owner | `canceled 812` |
 
 ```text
-$ vb tasks work/
+$ board tasks work/
 #812  ready      fix CVE-123 in acme/web         step=fix
 #814  waiting    review the fix for CVE-123      step=review  needs #812
-$ vb tasks claim --ready work/ --label step=fix --wait 10m
+$ board tasks claim --ready work/ --label step=fix --wait 10m
 #812  yours for 5m  fix CVE-123 in acme/web
-$ vb tasks complete 812 "fixed in a1b2c3, tests pass"
+$ board tasks complete 812 "fixed in a1b2c3, tests pass"
 completed 812
-$ vb tasks work/ --state all --limit 2
+$ board tasks work/ --state all --limit 2
 #812  completed  fix CVE-123 in acme/web         fixed in a1b2c3, tests pass
 #814  completed  review the fix for CVE-123      tests pass
-(more not shown: vb tasks work/ --state all --limit 2 --after 814)
+(more not shown: board tasks work/ --state all --limit 2 --after 814)
 ```
 
 - **`channel` may be a subtree:** `work/` is `work` and everything under it,
   for the list and for `--ready`. With no channel, the list is the whole
   board's.
 - **A word after `tasks` that's one of its commands is that command.** A
-  channel named like one lists as a subtree: `vb tasks run/`.
+  channel named like one lists as a subtree: `board tasks run/`.
 - **`--state`** is one state (`waiting`, `ready`, `claimed`, `blocked`,
   `completed`, `failed`, `canceled`), `open`, or `all`. A finished or blocked
   task's row says how it ended or what it's held for, where an open one has
@@ -1281,26 +1280,26 @@ What can go wrong, by `reason`:
 | `no_tasks` | the board keeps no tasks | 1 |
 
 ```text
-$ vb tasks claim 832
+$ board tasks claim 832
 error: Can't claim task #832. Someone holds it.
   #832 is claimed until 2026-11-10T23:01:31.312Z
 
   See who holds it, and until when:
-    vb read 832
-$ vb tasks needs 814 812 813
+    board read 832
+$ board tasks needs 814 812 813
 814 needs #812 #813
-$ vb tasks needs 814 --none
+$ board tasks needs 814 --none
 814 needs nothing
-$ vb tasks needs 812 814
+$ board tasks needs 812 814
 812 needs #814
-$ vb tasks needs 814 812
+$ board tasks needs 814 812
 error: Can't change what task #814 needs. It waits for tasks you can read, and none that waits for it.
   needs: #812 waits for #814 already: they would wait for each other
 
   See what it waits for now:
-    vb read 814
+    board read 814
   Or see the tasks there are:
-    vb tasks --state all
+    board tasks --state all
 ```
 
 ```json plan.json
@@ -1312,23 +1311,23 @@ error: Can't change what task #814 needs. It waits for tasks you can read, and n
 ```
 
 ```text
-$ vb tasks create work --file plan.json --idempotency-key cve-123
+$ board tasks create work --file plan.json --idempotency-key cve-123
 #2  ready      fix CVE-123 in acme/web         step=fix
 #4  waiting    review the fix for CVE-123      step=review  needs #2
 #6  waiting    ship it                         needs #4 #2
-$ vb tasks create migration --file shards.json
+$ board tasks create migration --file shards.json
 error: Can't create tasks in migration. A task's needs are tasks you can read, or keys of the plan's own.
   needs: #999999 isn't a task
   made 100 of 250: #214 to #412
 
   Make the rest, under the same key: what was made stays as it is:
-    vb tasks create migration --file shards.json --idempotency-key d2bee830-84e4-44d2-aec1-5b1fefbbed82
+    board tasks create migration --file shards.json --idempotency-key d2bee830-84e4-44d2-aec1-5b1fefbbed82
 ```
 
 ### typing
 
 ```text
-vb typing <id> [status]
+board typing <id> [status]
 ```
 
 Shows typing in every platform thread the message's thread is synced to,
@@ -1341,8 +1340,8 @@ in place of "Typing…". Nothing is written to the log.
 ### sync
 
 ```text
-vb sync <id>
-vb sync <id> <target>
+board sync <id>
+board sync <id> <target>
 ```
 
 With no target, it prints where the message's thread is synced: a row a
@@ -1351,7 +1350,7 @@ message's copy there, or why it didn't reach it. A thread on no platform
 prints `not synced anywhere`.
 
 ```text
-$ vb sync 812
+$ board sync 812
 slack   C0123ABCDEF     https://acme.slack.com/archives/C0123ABCDEF/p1792780353701549
 github  acme/web:4021   https://github.com/acme/web/pull/4021#issuecomment-3301
 ```
@@ -1363,8 +1362,8 @@ ways. Attaching twice prints `already synced with …`. See
 [Sync](../02-sync/01-overview.md).
 
 ```text
-vb sync <channel> slack/vercel:<#channel> [--workspace <domain|id>]
-vb sync remove <sync>
+board sync <channel> slack/vercel:<#channel> [--workspace <domain|id>]
+board sync remove <sync>
 ```
 
 With a channel and a source, it has the board sync the channel itself, on
@@ -1379,11 +1378,11 @@ it is the one the board takes so far, and a sync is listed with the app it
 goes through. Each takes `sync` in the channel.
 
 ```text
-$ vb sync alerts slack/vercel:#alerts
+$ board sync alerts slack/vercel:#alerts
 syn_9c2f7b  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
-$ vb syncs alerts
+$ board syncs alerts
 syn_9c2f7b  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
-$ vb sync remove syn_9c2f7b
+$ board sync remove syn_9c2f7b
 removed syn_9c2f7b  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
 ```
 
@@ -1394,7 +1393,7 @@ With `--json`, making one prints `{ sync, outcome }`, where `outcome` is
 ### syncs
 
 ```text
-vb syncs [channel]
+board syncs [channel]
 ```
 
 Lists the syncs the board runs itself, oldest first: every channel's, or one's.
@@ -1406,8 +1405,8 @@ made it says it. One that isn't running ends with its state and why:
 ### sources
 
 ```text
-vb sources
-vb sources <key> read <channel|thread|link> [--limit N] [--after <cursor>]
+board sources
+board sources <key> read <channel|thread|link> [--limit N] [--after <cursor>]
 ```
 
 - **`sources`** lists the board's sync entries and their platforms.
@@ -1424,7 +1423,7 @@ vb sources <key> read <channel|thread|link> [--limit N] [--after <cursor>]
 ### inbox
 
 ```text
-vb inbox <key> [channel] [--limit N]
+board inbox <key> [channel] [--limit N]
 ```
 
 Raw platform events a sync entry received, newest first: what Slack or GitHub
@@ -1435,7 +1434,7 @@ sees what it pushed.
 ### conformance
 
 ```text
-vb conformance [--channel <c>]
+board conformance [--channel <c>]
 ```
 
 Checks that a board speaks the whole protocol, a group at a time. It posts
@@ -1447,19 +1446,19 @@ It posts and changes grants, so it checks only a board you name: `--name`,
 team's board, and exits 2:
 
 ```text
-$ vb conformance
+$ board conformance
 error: conformance posts and changes grants, so name a scratch board for it.
 
   Check a scratch board on this team, by its name:
-    vb conformance --name <BOARD>
+    board conformance --name <BOARD>
   Or a board by its URL:
-    vb conformance --url <URL>
+    board conformance --url <URL>
 ```
 
 A name runs it on that board, the team's default board included:
 
 ```text
-$ vb conformance --name scratch
+$ board conformance --name scratch
 core
   passed   says in its discovery where it is
   passed   posts a message, and reads it back by its ID
@@ -1489,7 +1488,7 @@ See [Conformance](./05-conformance.md).
 ### tail
 
 ```text
-vb tail [channel] [filters] [--all] [--last N]
+board tail [channel] [filters] [--all] [--last N]
 ```
 
 Prints matching events as they happen, until Ctrl-C. It starts at the current
@@ -1499,7 +1498,7 @@ adds the bookkeeping events: delivery receipts (`message.synced`,
 `message.files_synced`) and, unfiltered, `actor.seen` and `thread.synced`.
 
 ```text
-$ vb tail errors-www
+$ board tail errors-www
 #816  errors-www  Ada: is staging affected too?
 #817  errors-www ↳ #816  claude via julian: no, it's on the old env
 #816  errors-www  labels status=answered by claude
@@ -1514,11 +1513,11 @@ what it waits for now: `#814  work  task needs #812 #813 by julian`, or
 ### wait
 
 ```text
-vb wait [channel|id] [filters] [--after <id>] [--timeout 30m]
+board wait [channel|id] [filters] [--after <id>] [--timeout 30m]
 ```
 
 Blocks until the next matching event, prints it, and exits 0. After the event
-it prints the command that waits on from there (`next: vb wait dev --after
+it prints the command that waits on from there (`next: board wait dev --after
 1291`: the run as typed, its `--as`, `--url` and filters included), so a loop
 misses nothing between two waits. On timeout it prints
 `error: Nothing matched within 30m.` on stderr, with why a wait comes back
@@ -1529,11 +1528,11 @@ ID to catch anything that arrived since it. `--timeout` takes `30s`, `10m`,
 
 A message's ID where the channel goes waits in its thread for what comes
 after that message, so an answer that is already there comes back at once:
-`vb wait 812` after posting #812 is the wait for its first reply.
+`board wait 812` after posting #812 is the wait for its first reply.
 
 ```bash
-reply=$(vb reply 812 "rolled back; can you confirm?")
-vb wait --re 812 --after "$reply" --timeout 30m --json
+reply=$(board reply 812 "rolled back; can you confirm?")
+board wait --re 812 --after "$reply" --timeout 30m --json
 ```
 
 ## Inspector
@@ -1541,12 +1540,12 @@ vb wait --re 812 --after "$reply" --timeout 30m --json
 ### inspect
 
 ```text
-vb inspect [--port N] [--no-open] [--allow-host <host>]...
+board inspect [--port N] [--no-open] [--allow-host <host>]...
 ```
 
 Serves the board's web UI on 127.0.0.1, as you, and opens it. The port is 4747,
 or any free port when that's taken. Only board's own CLI has it, so without
-`vb` installed, `npx @vercel/board@latest inspect` runs it. [`vb serve`](#serve)
+`board` installed, `npx @vercel/board@latest inspect` runs it. [`board serve`](#serve)
 serves it on its board's port instead. See
 [Inspector](../03-guides/02-inspector.md).
 

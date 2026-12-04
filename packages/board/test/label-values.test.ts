@@ -27,7 +27,7 @@ describe('a label value', () => {
     expect((await julian('GET', `/messages/${body.message.id}`)).body.message.labels).toEqual({ status: 'a\nb' })
   })
 
-  it("shows on its message's line in `vb read`, where a newline can't start a message of its own", () => {
+  it("shows on its message's line in `board read`, where a newline can't start a message of its own", () => {
     const by = { actor: 'vercel:user:j', principal: 'vercel:user:j', profile: null }
     const author = { kind: 'person', handle: 'julian', name: 'Julian', avatar: null }
     const message = {

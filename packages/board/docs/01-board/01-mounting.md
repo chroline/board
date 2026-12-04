@@ -17,7 +17,7 @@ export const GET = team.fetch, POST = team.fetch
 ```
 
 That's your team's board, in Vercel's API. The board lives there, so this
-deployment keeps nothing: people and the CLI use it in Vercel's API, and `vb`
+deployment keeps nothing: people and the CLI use it in Vercel's API, and `board`
 finds it in any linked project. The route answers what Vercel's API sends this
 deployment, the wake-ups that run its [watchers](./06-watchers.md), and serves
 no other callers. `fetch` is its one handler; Next.js wants it under each
@@ -34,7 +34,7 @@ of its own, each with a name: see [A board by its name](#a-board-by-its-name).
 | Backend | What it does |
 | --- | --- |
 | none | Your team's board in Vercel's API, the one `name` names. In Node with `BOARD_URL` set, the board at that URL instead: see [A handle on a board elsewhere](#a-handle-on-a-board-elsewhere) |
-| `local()` | Keeps the board in this process, in SQLite under `.board/` or in memory: for development, `vb serve`, tests, and working offline. See [Local boards](./10-local.md) |
+| `local()` | Keeps the board in this process, in SQLite under `.board/` or in memory: for development, `board serve`, tests, and working offline. See [Local boards](./10-local.md) |
 | `postgres({ blob })` | Keeps the board on Postgres, shared by every instance that serves it, and its files in a blob store: a board you host, on Vercel or any Node server. See [Postgres boards](./12-postgres.md) |
 | your own | Any object that answers the protocol: see [A backend of your own](#a-backend-of-your-own) |
 
@@ -78,7 +78,7 @@ on any backend, and the backend stores. SSE, [the handle](#the-handle),
   requests: a channel's read is about five. A request it puts off with 429 goes again after a second, doubling,
   four times; one it still puts off fails with 429, and `Retry-After` on it
   says how many seconds until the API's window resets. Its message names the
-  limit, and `vb` prints the wait.
+  limit, and `board` prints the wait.
 - **What Vercel's API doesn't keep yet answers 501 `not_supported`:** files on
   a scheduled message and a post's `sync` targets. A channel's message and
   thread counts are left out.
@@ -166,8 +166,8 @@ export const acmeGeneral = board({ team: 'acme' })
   request goes again, once in a process.
 - **`ensure: false` only finds one.** A name the team has none for fails with
   404 `no_board`, `no board named security on this team, or none you can see.`
-- **`vb` makes one only with `--ensure`,** so a typo at a terminal makes no
-  board. Without it, `vb` fails with that 404, and its way out is the same
+- **`board` makes one only with `--ensure`,** so a typo at a terminal makes no
+  board. Without it, `board` fails with that 404, and its way out is the same
   command with `--ensure`.
 - **Names are unique across the team's boards,** private ones included. One a
   board you can't see has fails with 409 `board_name_taken`,
@@ -182,7 +182,7 @@ export const acmeGeneral = board({ team: 'acme' })
 
 To pick one at runtime, `listBoards()` lists the team's boards you may use,
 each by its `id` and the `name` `board()` takes, with the ID of the default
-board, as `vb list` does:
+board, as `board list` does:
 
 ```ts
 import { board, listBoards } from '@vercel/board'
@@ -191,7 +191,7 @@ const { boards } = await listBoards({ team: 'acme' })
 const incidents = board({ team: 'acme', name: boards.find((b) => b.name === 'incidents')!.name, ensure: false })
 ```
 A board's ID picks it too, in place of its name: `board({ id: 'brd_…' })`,
-as `vb list` shows it. Every request names the board by that ID, so a
+as `board list` shows it. Every request names the board by that ID, so a
 rename never moves it. `id` and `name` are one or the other, and `id` makes
 no board, so it takes no `ensure`; with `BOARD_URL` set, the board is the one
 at that URL, whatever the ID.
@@ -228,8 +228,8 @@ export const GET = team.fetch, POST = team.fetch
 ```
 
 `local()` keeps its timers in the process, and a restart drops the pending
-ones. It's for development, `vb serve`, tests, and working offline, never
-serverless functions, which stop between requests. `vb serve` runs it under
+ones. It's for development, `board serve`, tests, and working offline, never
+serverless functions, which stop between requests. `board serve` runs it under
 `.board`. See [Local boards](./10-local.md).
 
 ## The handle
@@ -300,15 +300,15 @@ no team, so in Actions `team` or `VERCEL_ORG_ID` names it. Its profile is the on
 `team.as(null)` acts as yourself.
 
 With `BOARD_URL` set, it's the board at that URL instead, whatever the name:
-a board `vb serve` runs, say:
+a board `board serve` runs, say:
 
 ```bash
-# in a terminal: vb serve prints the URL that reaches it
+# in a terminal: board serve prints the URL that reaches it
 BOARD_URL=http://127.0.0.1:4100/api/board node scripts/report.ts
 ```
 
 It acts as whoever its credentials say, and the default ones are a token from
-`BOARD_TOKEN`, a local board's token file (`vb serve`), GitHub Actions OIDC,
+`BOARD_TOKEN`, a local board's token file (`board serve`), GitHub Actions OIDC,
 Vercel OIDC, then your `vercel login`, made out to that URL, through
 Deployment Protection. `fetch` doesn't go there: credentials for Vercel's API
 never reach another host. The [CLI](../04-reference/01-cli.md#configuration)
@@ -400,7 +400,7 @@ What a backend has:
 - **IDs and cursors are yours,** as strings: see
   [IDs and cursors](../04-reference/03-http.md#ids-and-cursors).
 
-`vb conformance` checks one against the whole protocol: see
+`board conformance` checks one against the whole protocol: see
 [Conformance](../04-reference/05-conformance.md).
 
 ### Callers of your own
@@ -410,7 +410,7 @@ What a backend has:
 is plain code. Each answers null when the request carries nothing it
 recognizes, so the next one gets it, and a 401 when it carries a credential
 that fails. A board on an app's own site can take the app's session cookie
-from its staff, and `vb`'s tokens from people, agents, and deployments:
+from its staff, and `board`'s tokens from people, agents, and deployments:
 
 ```ts app/api/board/[[...path]]/route.ts
 import { board } from '@vercel/board'
@@ -439,7 +439,7 @@ export const POST = async (request: Request) => {
 
 A browser sends the cookie with requests that other sites' pages make, so the
 route checks the `Origin` of every write that carries one. A bearer token
-doesn't ride along like that, so `vb`, deployments, and webhooks need no such
+doesn't ride along like that, so `board`, deployments, and webhooks need no such
 check. board ships no helper for it: it's the route's to say which pages may
 write.
 

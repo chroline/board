@@ -28,7 +28,7 @@ import { blocked, brief, costOf, doing, LABEL, profileOfSelf, OUTPUT, parsePlan,
 
 const config = JSON.parse(await readFile(process.env.RUNNER_CONFIG ?? SANDBOX.config, "utf8")) as RunnerConfig;
 const HOME = join(SANDBOX.state, "home");
-const VB = join(SANDBOX.dir, "node_modules", ".bin", "vb");
+const VB = join(SANDBOX.dir, "node_modules", ".bin", "board");
 const exec = promisify(execFile);
 
 /** How long a claim holds without a renewal. Vercel's board gives five minutes at most. */

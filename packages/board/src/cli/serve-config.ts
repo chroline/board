@@ -1,4 +1,4 @@
-// `vb serve`'s config file. It names how this process serves, not which board to talk to:
+// `board serve`'s config file. It names how this process serves, not which board to talk to:
 // a checkout must not be able to point a token at a host it chooses.
 import { readFile, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'

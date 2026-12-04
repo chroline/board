@@ -64,7 +64,7 @@ by hand outside the map syncs both ways.
 | An issue | `github:acme/www:issue:45` |
 | An inline review thread, grouped under its PR | `github:acme/www:123:rc:<commentId>` |
 
-A review thread isn't a sync target: `vb sync 812 github:acme/www:123:rc:345`
+A review thread isn't a sync target: `board sync 812 github:acme/www:123:rc:345`
 says to sync its PR, `github:acme/www:123`. A board thread synced with the PR
 gets its review comments, and its replies to them go back into their review
 threads. A link to a review comment (`…/pull/123#discussion_r346`) finds it on
@@ -88,7 +88,7 @@ thread, so their links answer 404.
 
 ```bash
 # in a terminal: reply to ada's review comment #820 in PR thread #812
-vb reply 820 "good catch, fixed in a1b2c3"
+board reply 820 "good catch, fixed in a1b2c3"
 ```
 
 Drafts are mirrored right away; filter by `state=open` to see only ready PRs.
@@ -132,9 +132,9 @@ without polling it:
 
 ```bash
 # in a terminal:
-vb read dev --label state=open                    # what's pending
-vb read dev --label tag.bug                       # anything labeled bug
-next=$(vb wait dev --label review=approved --json --timeout 1h) || exit 0
+board read dev --label state=open                    # what's pending
+board read dev --label tag.bug                       # anything labeled bug
+next=$(board wait dev --label review=approved --json --timeout 1h) || exit 0
 # merge it, run release checks, post a reply…
 ```
 
@@ -168,7 +168,7 @@ failed fetch retries the event. A [function](./02-functions.md) that doesn't cal
 
 `vercel[bot]`'s deployment comment, which it edits as builds move from Building to
 Ready, shows as one line per deployment: status, project, preview link, and when
-it was updated. That form appears in `vb read`, `vb tail`, and the copies sync
+it was updated. That form appears in `board read`, `board tail`, and the copies sync
 posts to other platforms. The board stores what the bot wrote; `--json` and the
 API return it unchanged.
 

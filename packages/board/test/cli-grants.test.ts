@@ -7,7 +7,7 @@ import { env, url, useBoard, vb } from './cli-harness.ts'
 import { localUserToken, personToken, workflowToken } from './tokens.ts'
 
 useBoard()
-// As `vb serve`'s own user, the board's owner, whom no grant limits.
+// As `board serve`'s own user, the board's owner, whom no grant limits.
 beforeAll(async () => {
   env.BOARD_TOKEN = await localUserToken('julian', url)
 })
@@ -71,7 +71,7 @@ describe('cli grants', () => {
       { kind: 'github', repositoryId: null, repository: 'acme/api', workflow: '.github/workflows/deploy.yml' },
     ])
     // --branch is --git-branch now, as the Vercel CLI names a Git branch.
-    expect(await vb(['grants', 'create', '--github', 'acme/web', '--branch', 'main', '--can', 'ci/=post'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown option --branch for vb grants\./) })
+    expect(await vb(['grants', 'create', '--github', 'acme/web', '--branch', 'main', '--can', 'ci/=post'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown option --branch for board grants\./) })
     const help = (await vb(['grants', 'create', '--help'])).stdout
     expect(help).toMatch(/\n  -p, --project <name\|id>\.\.\. +a project's deployments\n/)
     expect(help).toMatch(/\n  -e, --environment <environment>\.\.\. +where its --project runs/)
@@ -109,7 +109,7 @@ describe('cli grants', () => {
         'error: --remove-project prj_sec removes it whatever its environments, so it takes no --environment.',
         '',
         '  Remove it and add it back with the environments it keeps:',
-        `    vb grants update ${id} --remove-project prj_sec --add-project prj_sec --environment <ENVIRONMENTS>`,
+        `    board grants update ${id} --remove-project prj_sec --add-project prj_sec --environment <ENVIRONMENTS>`,
         '',
       ].join('\n'),
     )
@@ -214,9 +214,9 @@ describe('cli grants', () => {
         '',
         '  Keep manage there yourself first:',
         // Whoever runs it, as a grant would name them: here a repository's runs.
-        "    vb grants create --github acme/web --can 'factory/=all;factory/memory/=all'",
+        "    board grants create --github acme/web --can 'factory/=all;factory/memory/=all'",
         '  Make it anyway:',
-        '    vb grants create --everyone --can factory/=read --can factory/memory/=none --lock-me-out',
+        '    board grants create --everyone --can factory/=read --can factory/memory/=none --lock-me-out',
         '',
       ].join('\n'),
     ])
@@ -224,7 +224,7 @@ describe('cli grants', () => {
     // A person is named as a person, on the board the run named, and once that grant is made, the lock is no lockout.
     const ada = { BOARD_TOKEN: await personToken('u_ada', url) }
     const asked = await vb(['grants', 'create', '--everyone', '--can', 'attic/=none', '--url', url], ada)
-    expect(asked.stderr.split('\n')[4]).toBe(`    vb grants create --user u_ada --can attic/=all --url ${url}`)
+    expect(asked.stderr.split('\n')[4]).toBe(`    board grants create --user u_ada --can attic/=all --url ${url}`)
     expect((await vb(['grants', 'create', '--user', 'u_ada', '--can', 'attic/=all'], ada)).code).toBe(0)
     expect((await vb(['grants', 'create', '--everyone', '--can', 'attic/=none'], ada)).code).toBe(0)
     // From a file, the grant that keeps its maker in goes in the file.
@@ -257,12 +257,12 @@ describe('cli grants', () => {
         '',
         '  Keep manage there first, with another grant that names you',
         '  Revoke it anyway:',
-        `    vb grants revoke ${keeps} --lock-me-out`,
+        `    board grants revoke ${keeps} --lock-me-out`,
         '',
       ].join('\n'),
     ])
     const updated = await vb(['grants', 'update', keeps!, '--can', 'factory/=read'], run)
-    expect([updated.code, updated.stderr.split('\n')[0], updated.stderr.split('\n').at(-2)]).toEqual([1, `error: Can't update grant ${keeps}: it would lock you out.`, `    vb grants update ${keeps} --can factory/=read --lock-me-out`])
+    expect([updated.code, updated.stderr.split('\n')[0], updated.stderr.split('\n').at(-2)]).toEqual([1, `error: Can't update grant ${keeps}: it would lock you out.`, `    board grants update ${keeps} --can factory/=read --lock-me-out`])
     expect((await vb(['grants', 'update', keeps!, '--can', 'factory/=read', '--lock-me-out'], run)).stdout).toBe(`updated ${keeps}  --github acme/web  factory/=read\n`)
     // Locked out, it lifts nothing there, whatever it says: the owner does.
     expect((await vb(['grants', 'revoke', closes!, '--lock-me-out'], run)).code).toBe(1)
@@ -315,7 +315,7 @@ describe('cli grants', () => {
     // Its grants reach it already, so another private vault would leave them letting in whom they name.
     const [ownId, lockId] = [own, lock].map((line) => /^created (g\d+)/.exec(line!)![1]!)
     const again = await vb(['channels', 'create', 'vault', '--private'])
-    expect([again.code, again.stderr]).toEqual([1, `error: ${ownId} and ${lockId} already grant in vault, so a private vault wouldn't be yours alone: nothing was made.\n\n  Revoke them first, each with vb grants revoke <id>.\n`])
+    expect([again.code, again.stderr]).toEqual([1, `error: ${ownId} and ${lockId} already grant in vault, so a private vault wouldn't be yours alone: nothing was made.\n\n  Revoke them first, each with board grants revoke <id>.\n`])
     expect(JSON.parse((await vb(['channels', 'create', 'vault', '--private', '--json'])).stderr)).toMatchObject({ reason: 'channel_granted' })
     expect((await vb(['channels', 'create', 'open-plan'])).stdout).toBe('created open-plan\n')
   }, 30_000)

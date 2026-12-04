@@ -1,6 +1,6 @@
 // Where the CLI keeps the claims it holds, between commands: a claim answers its `epoch` and
-// `token` once, and every write the claim makes needs both, so `vb tasks complete 812` is one
-// process and `vb tasks claim 812` was another.
+// `token` once, and every write the claim makes needs both, so `board tasks complete 812` is one
+// process and `board tasks claim 812` was another.
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'

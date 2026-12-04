@@ -74,11 +74,11 @@ describe("the CLI's commands, as data", () => {
       expect(await capture(() => main(argv, app)), argv.join(' ')).toEqual({
         code: 2,
         stdout: '',
-        stderr: 'error: Unknown command raed for vb. Did you mean read?\n\n  See all commands:\n    vb --help\n',
+        stderr: 'error: Unknown command raed for board. Did you mean read?\n\n  See all commands:\n    board --help\n',
       })
     // And what it goes by here, when it goes by another name, as without --help.
     expect((await capture(() => main(['search', '--help'], app))).stderr).toBe((await capture(() => main(['search'], app))).stderr)
-    expect((await capture(() => main(['search', '--help'], app))).stderr).toMatch(/^error: Unknown command search for vb\.\n\n {2}Search a channel's latest threads, a page at a time/)
+    expect((await capture(() => main(['search', '--help'], app))).stderr).toMatch(/^error: Unknown command search for board\.\n\n {2}Search a channel's latest threads, a page at a time/)
     // With no word, or `help` alone, it's the list of every command.
     for (const argv of [['--help'], ['help']]) expect((await capture(() => main(argv, app))).stdout, argv.join(' ')).toMatch(/^board \S+: /)
   })

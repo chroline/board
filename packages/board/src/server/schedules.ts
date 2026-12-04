@@ -376,7 +376,7 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
   }
 
   /**
-   * A scheduler in this process (`vb serve`'s) drops its timers on a restart: arm every
+   * A scheduler in this process (`board serve`'s) drops its timers on a restart: arm every
    * pending schedule's next send again, under a name of this start's own, since a name an earlier
    * start used may already have sent its timer's event. A send already made stays made: `due`
    * skips a timer for a send that isn't next.

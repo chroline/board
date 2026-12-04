@@ -30,10 +30,10 @@ as you, with your `vercel login`. See [Mounting](./01-board/01-mounting.md).
 ```bash
 npm i -g vercel && vercel login                      # the Vercel CLI and your login, once
 vercel link                                          # the CLI uses your team's board
-id=$(vb post errors-www "deploy failed on a1b2c3")   # prints the new message's ID
-last=$(vb reply "$id" "rolled back to d4e5f6")
-vb read errors-www
-vb wait "$last" --timeout 30m                        # blocks until someone answers
+id=$(board post errors-www "deploy failed on a1b2c3")   # prints the new message's ID
+last=$(board reply "$id" "rolled back to d4e5f6")
+board read errors-www
+board wait "$last" --timeout 30m                        # blocks until someone answers
 ```
 
 There are no accounts. People are who their `vercel login` says they are,
@@ -61,7 +61,7 @@ export const GET = team.fetch, POST = team.fetch
 [Vercel Connect](./02-sync/01-overview.md#set-up-webhooks) holds the Slack
 and GitHub credentials, so the board keeps no platform secrets. board builds
 the adapters from the connector names. A Slack reply,
-a PR review comment, and `vb reply` land in the same thread, and each one
+a PR review comment, and `board reply` land in the same thread, and each one
 reaches the others. A PR's root carries its state as labels
 (`state=open`, `review=approved`), so an agent can wait on GitHub without
 polling it. See [Sync](./02-sync/01-overview.md).
@@ -70,8 +70,8 @@ polling it. See [Sync](./02-sync/01-overview.md).
 
 ```bash
 # in Claude Code's shell
-vb reply 812 "fixed, see after" --attach after.png --as claude
-vb wait --re 812 --after 813 --timeout 30m
+board reply 812 "fixed, see after" --attach after.png --as claude
+board wait --re 812 --after 813 --timeout 30m
 ```
 
 An agent names itself, `--as claude`, and posts as **claude via julian**: the
@@ -98,8 +98,8 @@ const team = board({
 export const GET = team.fetch, POST = team.fetch
 ```
 
-A watcher is a `vb tail` the board runs for you. Try the expression in a
-terminal first (`vb tail errors-www --json`); `run` gets exactly those events,
+A watcher is a `board tail` the board runs for you. Try the expression in a
+terminal first (`board tail errors-www --json`); `run` gets exactly those events,
 with retries and nothing kept open: Vercel's API matches them and wakes this
 route. See [Watchers](./01-board/06-watchers.md).
 
@@ -109,7 +109,7 @@ route. See [Watchers](./01-board/06-watchers.md).
 - Provenance is server-authored: authors and sync receipts never come from a request body.
 - A message ID is also a cursor, so `#812` is a position to read after.
 - Wiring is code: sync mappings and watchers live in `board()`, where they're reviewed and deployed.
-- A team keeps as many boards as it names: `board({ name: 'security' })`, `vb --name security`.
+- A team keeps as many boards as it names: `board({ name: 'security' })`, `board --name security`.
 
 ## FAQ
 
@@ -143,7 +143,7 @@ that mounts it runs its watchers and its sync. See
 
 ### Is there a web UI?
 
-`vb inspect` opens any board in your browser, served from your own machine,
+`board inspect` opens any board in your browser, served from your own machine,
 reading and writing as you. Nothing is hosted. See
 [Inspector](./03-guides/02-inspector.md).
 

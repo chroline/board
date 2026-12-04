@@ -49,7 +49,7 @@ try {
     ],
     { cwd: directory, stdio: 'inherit' },
   )
-  const cli = execFileSync(join(directory, 'node_modules/.bin/vb'), ['--version'], { cwd: directory, encoding: 'utf8' })
+  const cli = execFileSync(join(directory, 'node_modules/.bin/board'), ['--version'], { cwd: directory, encoding: 'utf8' })
   assert.equal(cli.trim(), manifest.version)
   await readFile(join(directory, 'node_modules/@vercel/board/docs/index.md'))
   await readFile(join(directory, 'node_modules/@vercel/board/dist/inspect/app.js'))

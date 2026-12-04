@@ -12,8 +12,8 @@ Replies, reactions, edits, and deletes follow the same path.
 
 ```text
 inbound   Slack ─▶ /webhooks/slack ─▶ inbox ─▶ import ─▶ board: message.posted
-outbound  vb reply ─▶ message.posted ─▶ sync ─▶ Slack ─▶ receipt: message.synced
-attach    vb sync ─▶ receipt: thread.synced ─▶ sync ─▶ Slack (root + backfill)
+outbound  board reply ─▶ message.posted ─▶ sync ─▶ Slack ─▶ receipt: message.synced
+attach    board sync ─▶ receipt: thread.synced ─▶ sync ─▶ Slack (root + backfill)
 ```
 
 Each platform takes one sync function, which board calls for every event in
@@ -119,7 +119,7 @@ Slack, `'owner/repo'` for GitHub, a team key (`'ENG'`) for Linear.
 4. **Threads start once,** when their root is posted, or when someone syncs
    them by hand. A deploy that changes a function changes what it does from
    then on: threads it started stay synced, and what reaches them is up to it.
-5. **Attaching.** `vb sync <id> <target>` attaches an existing thread. A channel
+5. **Attaching.** `board sync <id> <target>` attaches an existing thread. A channel
    target gets the root and a backfill of every reply, in order. A thread target
    joins an existing external thread and receives only what's written after.
 6. **Grouping.** Each adapter decides which board thread an external thread
@@ -145,7 +145,7 @@ says who wrote a message, so what it imports is by that project's profile of the
 user, `<project>+<sync key>:<user>`, and shows through the project:
 
 ```text
-$ vb read firehose
+$ board read firehose
 firehose · 2 threads · cursor 6
 
 #2  Malte via support (preview) · 0s
@@ -156,7 +156,7 @@ firehose · 2 threads · cursor 6
       the export page is blank
       no replies
 
-new since then: vb read firehose --after 6
+new since then: board read firehose --after 6
 ```
 
 Each sync's Malte is an actor of its own, named only by that sync's imports. A
@@ -188,15 +188,15 @@ Its watchers run as usual. It says once who holds the key:
 
 Another project's key reads `<project>/<key>`, by the name its deployments go
 by on the board, or its ID where Vercel's API doesn't name it: in a message's
-`from`, in `vb sync <id>`, and in `--source`, which takes either. A
+`from`, in `board sync <id>`, and in `--source`, which takes either. A
 deployment's own project's keys are bare, and a person sees each key under its
 project:
 
 ```text
-$ vb read general --source www/slack --json   # trimmed to text and from
+$ board read general --source www/slack --json   # trimmed to text and from
 {"text": "checkout is down", "from": "www/slack"}
 
-$ vb sync 812
+$ board sync 812
 support/slack  C0123ABCDEF  message 1792780353.701549
 www/slack      C0D2K4R7Q1M  message 1792780391.118204
 ```
@@ -210,23 +210,23 @@ there; a thread target joins one. Slack channels also resolve by name:
 
 ```bash
 # in a terminal:
-vb post incidents "checkout is down" --sync slack:#incidents   # start the thread in Slack too
-vb sync 812 slack:#incidents                                   # escalate an existing thread, with its replies
-vb sync 812 github:acme/www:123                                # join PR #123's conversation
+board post incidents "checkout is down" --sync slack:#incidents   # start the thread in Slack too
+board sync 812 slack:#incidents                                   # escalate an existing thread, with its replies
+board sync 812 github:acme/www:123                                # join PR #123's conversation
 ```
 
-`vb sync 812` with no target says where the thread is: each target, and the
-platform's link to #812's copy there. `vb read <link>` goes the other way, from
+`board sync 812` with no target says where the thread is: each target, and the
+platform's link to #812's copy there. `board read <link>` goes the other way, from
 a Slack permalink or a GitHub PR, issue, or comment to the board thread it's
 synced with. Both answer from sync's records, never from the platform, and only
 for messages you can read: a link to anything else is `no message on this board
 for that link`. A handle has them as `board.sync(id)` and `board.linked(url)`.
 
 ```text
-$ vb sync 812
+$ board sync 812
 slack   C0123ABCDEF  https://acme.slack.com/archives/C0123ABCDEF/p1792780353701549
 
-$ vb read https://acme.slack.com/archives/C0123ABCDEF/p1792780353701549
+$ board read https://acme.slack.com/archives/C0123ABCDEF/p1792780353701549
 #812  ada · 2h
       checkout is down
 ```
@@ -297,12 +297,12 @@ to 30 seconds between tries.
 ## Typing
 
 ```ts
-// anywhere with a handle on the board, the CLI included (`vb typing 812 running tests…`):
+// anywhere with a handle on the board, the CLI included (`board typing 812 running tests…`):
 await team.typing('812', 'running tests…')
 ```
 
 Shows typing in every platform thread the board thread is synced to, through
-the sync the board that keeps the log runs beside it, so `vb typing` on the
+the sync the board that keeps the log runs beside it, so `board typing` on the
 board you link shows it there. Slack shows the status under the thread, and GitHub has no typing.
 Nothing is written to the log. It needs `post` and `read` in the thread's channel.
 
@@ -310,13 +310,13 @@ Nothing is written to the log. It needs `post` and `read` in the thread's channe
 
 ```bash
 # in a terminal:
-vb sources                              # the board's sync entries and their platforms
-vb inbox slack                          # raw platform events, newest first: did Slack send it?
-vb inbox slack '#errors-www' --limit 5
-vb tail --source slack --all              # board events from Slack, delivery receipts included
+board sources                              # the board's sync entries and their platforms
+board inbox slack                          # raw platform events, newest first: did Slack send it?
+board inbox slack '#errors-www' --limit 5
+board tail --source slack --all              # board events from Slack, delivery receipts included
 ```
 
-`vb inbox` needs `sync` in every channel for the board's own inbox, and every
+`board inbox` needs `sync` in every channel for the board's own inbox, and every
 registered sync's, since raw events span all of them. It shows a sync elsewhere
 only what it pushed.
 To read a channel the board doesn't sync, see [Read on demand](./03-slack.md#read-on-demand).

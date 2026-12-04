@@ -67,7 +67,7 @@ function safeUsername(): string {
   }
 }
 
-/** What an earlier `vb serve` left under `dir` (`board.db`, `attachments/`), moved to where `local()` keeps the board. */
+/** What an earlier `board serve` left under `dir` (`board.db`, `attachments/`), moved to where `local()` keeps the board. */
 async function carryOver(dir: string) {
   const there = (path: string) => stat(join(dir, path)).then(() => true, () => false)
   if (!(await there('board.db')) || (await there('local.db'))) return
@@ -79,7 +79,7 @@ async function carryOver(dir: string) {
  * A board on this machine, for agents and people sharing one computer: `local()` under `dir`, its
  * log in SQLite, attachments next to it, a scheduler in this process, no sync, on 127.0.0.1 only.
  * Its keys live in memory for this run; it signs one token, for you, into a file only you can read
- * (`localTokenFile`), which `vb` on this machine picks up. `hosts` adds names a proxy in front of
+ * (`localTokenFile`), which `board` on this machine picks up. `hosts` adds names a proxy in front of
  * it serves it on: a request for one reaches the board at that host's URL, which a token must be
  * minted for there, and your token is for its own. Its server answers the board under `/api/board`,
  * and what `page` is given everywhere else. `tailscale` names the hosts `tailscale serve` is the

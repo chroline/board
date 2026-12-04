@@ -32,7 +32,7 @@ API (the CLI, scripts, CI), messages synced in from Slack, GitHub, and Linear
 and deletes don't. It's `board()`'s, so it runs before the write reaches the
 backend, on any backend. With `BOARD_URL` set, this board runs its own on what
 it writes, and the board at that URL runs its own on what arrives: each sees
-the write once. On Vercel's board, `vb` and other projects
+the write once. On Vercel's board, `board` and other projects
 write to Vercel's API, not through this route, so the middleware sees what this
 deployment writes: its handle and its watchers. Vercel's
 API posts a schedule's sends, so the middleware sees its message once, when

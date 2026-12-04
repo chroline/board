@@ -110,7 +110,7 @@ most once a minute, while the other channels sync.
 - **Other bots' messages,** from Sentry or Vercel alerts, sync like anyone's. Only
   the board's own posts are skipped.
 - **Typing:** `team.typing('812', 'running tests…')`, or
-  `vb typing 812 running tests…`, sets the thread's status in Slack, under the
+  `board typing 812 running tests…`, sets the thread's status in Slack, under the
   thread, until the app posts or about two minutes pass. The status is at most
   50 characters; without one, Slack shows "Typing…".
 
@@ -213,7 +213,7 @@ the file's own name.
 ## Message links
 
 A Slack permalink in a message becomes one of the message's links; its text stays
-as written. `vb read` and `vb inspect` quote each one under the message.
+as written. `board read` and `board inspect` quote each one under the message.
 
 - A link to a message the board has (it was synced, either way) in the same
   board channel is that board message, `#812`, with a snapshot of it. One in
@@ -236,7 +236,7 @@ linked, not copied.
 
 The board that runs a Slack entry can read a channel it doesn't sync, for
 research or a reference, without syncing it. Only that board has the app to
-read with, so ask it: its own code, through its handle, `vb sources slack read`
+read with, so ask it: its own code, through its handle, `board sources slack read`
 on the board you link, or a request to its `GET /sources/slack/read?target=…`.
 A board that doesn't run the entry answers 404 `not_synced_here`.
 
@@ -257,7 +257,7 @@ needs `manage` in every channel, since the app's token reads more than the
 caller might.
 
 To read a public channel the app isn't in, opt in with `join: true`, and give
-the app `channels:join`. Then `vb sources slack join <channel|link>` (or
+the app `channels:join`. Then `board sources slack join <channel|link>` (or
 `team.joinSource('slack', '#general')`, `POST /sources/slack/join`) adds the
 app to it. Slack announces the app there, but sync still imports only the
 channels it maps. Private and Slack Connect channels are never joined. Without

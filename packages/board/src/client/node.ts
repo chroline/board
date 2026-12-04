@@ -67,7 +67,7 @@ const URL_SHAPE = /^https?:\/\/[A-Za-z0-9.-]{1,253}(:\d{1,5})?(\/[A-Za-z0-9._~%/
  */
 const shown = (value: unknown, shape: RegExp): string | undefined => (typeof value === 'string' && shape.test(value) ? value : undefined)
 
-/** Where `vb serve` leaves the token for the board it runs at `url`: only this user can read it. */
+/** Where `board serve` leaves the token for the board it runs at `url`: only this user can read it. */
 export function localTokenFile(url: string): string {
   const normalized = url.replace(/\/+$/, '')
   return join(configDir(), 'local', `${createHash('sha256').update(normalized).digest('hex').slice(0, 32)}.json`)
@@ -169,7 +169,7 @@ export function asYou(input: RequestInfo | URL, init: RequestInit, login: string
 /** The token someone passed the CLI that runs board's for this run (`vercel board --token`), while there is one. */
 let passed: string | null = null
 
-/** Where `vb whoami` says a passed token came from. */
+/** Where `board whoami` says a passed token came from. */
 export const PASSED = 'the token you passed'
 
 /**
@@ -204,7 +204,7 @@ export const vercelLogin = () => {
   if (passed !== null) return Promise.resolve(passed)
   if (handed) return handed()
   if (process.env.VERCEL_AUTH_TOKEN) return Promise.resolve(process.env.VERCEL_AUTH_TOKEN)
-  return Promise.reject(new BoardError('not_logged_in', "This fork doesn't use a Vercel login. Pass a token, or use the board vb serve left.", 0))
+  return Promise.reject(new BoardError('not_logged_in', "This fork doesn't use a Vercel login. Pass a token, or use the token board serve left.", 0))
 }
 
 /**
@@ -312,7 +312,7 @@ export function boardUrl(): string {
   return url
 }
 
-/** How `vb` reaches a board from Node: a fetch that carries your credentials, and who it found you are. */
+/** How `board` reaches a board from Node: a fetch that carries your credentials, and who it found you are. */
 export type NodeTransport = {
   /** Every request to the board, through Deployment Protection, with a token for it (all but discovery). */
   fetch: typeof fetch
@@ -323,7 +323,7 @@ export type NodeTransport = {
 /**
  * How a client reaches the board at `url` from Node: through Deployment Protection, with a token
  * from `token`, the login of an app that runs board's CLI (`appLogin`), `BOARD_TOKEN`, a local
- * board's token file (`vb serve`), GitHub Actions, the Vercel runtime, or your Vercel CLI login,
+ * board's token file (`board serve`), GitHub Actions, the Vercel runtime, or your Vercel CLI login,
  * in that order. Who you are is the token's to say: the board
  * names you from what it verifies. A board with no Vercel project has no token for your login to
  * mint, so a request goes to it with none: what verifies its callers may know you another way, as
@@ -367,7 +367,7 @@ export function connect(
     source = from
     return minted
   }
-  // `source` says which of these it picked, for `vb whoami`.
+  // `source` says which of these it picked, for `board whoami`.
   const mint = async (): Promise<Minted> => {
     if (options.token !== undefined) {
       const token = typeof options.token === 'function' ? await options.token() : options.token
@@ -387,7 +387,7 @@ export function connect(
     }
     const local = localToken(url)
     if (local) {
-      source = 'vb serve'
+      source = 'board serve'
       return { token: local.token, expiresAt: expiry(local.token) }
     }
     const discovered = await discover()

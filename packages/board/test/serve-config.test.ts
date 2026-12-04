@@ -19,7 +19,7 @@ async function capture(argv: string[]) {
   }
 }
 
-describe('vb serve config', () => {
+describe('board serve config', () => {
   it('reads the listener and the port, and resolves a path from the file', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'board-config-'))
     const file = join(dir, 'board.json')

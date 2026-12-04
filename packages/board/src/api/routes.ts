@@ -1126,7 +1126,7 @@ export type MatchView = {
   lease: string
   /** How many tries came before this one. */
   attempt: number
-  /** The event, as `vb tail --json` prints it, as the registrant may see it. */
+  /** The event, as `board tail --json` prints it, as the registrant may see it. */
   event: BoardEventView
 }
 
@@ -1231,7 +1231,7 @@ export type TypingResult = { targets: string[] }
 export type SourceMessage = {
   /** The platform's message ID (Slack's `ts`). */
   id: string
-  /** The thread it's in, as a target `vb sources <key> read` reads: `C0123:1727000000.123456`. */
+  /** The thread it's in, as a target `board sources <key> read` reads: `C0123:1727000000.123456`. */
   thread: string
   author: string
   text: string

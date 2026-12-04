@@ -177,7 +177,7 @@ const environmentBoard: AuthenticateContext = {
 
 /**
  * The OIDC tokens made out to this board: a request's bearer token, from Vercel (people and
- * deployments), GitHub Actions, an issuer a grant names, or `local`'s (`vb serve`'s), verified
+ * deployments), GitHub Actions, an issuer a grant names, or `local`'s (`board serve`'s), verified
  * for the board's URL. Null for a request with no token, and a 401 for one whose token fails.
  * Without `request.board`, the board's project is the environment's, and it trusts no issuer past
  * Vercel's and GitHub's.

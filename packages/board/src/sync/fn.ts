@@ -117,7 +117,7 @@ const follow = async (sync: Sync) => {
  * Routes each event by its platform channel. Keys are platform channels, by name (`'#dev'`) or
  * ID (`'C0123ABC'`); values are a board channel to `mirror`, or a sync function. A new root goes
  * to every channel's function, with `channel` set to that one. A thread the board syncs outside
- * these channels (someone ran `vb sync` on it) stays synced both ways. A key the platform says
+ * these channels (someone ran `board sync` on it) stays synced both ways. A key the platform says
  * doesn't exist is skipped. While one can't be checked, an event outside the resolved channels
  * that it may be (any, for a name; its own, for an ID) throws, so it's retried, rather than
  * going past that key's function to the default. The webhook keeps one an ID may be; one only a

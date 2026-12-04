@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The standalone `board` (and `vb`): board's CLI with the commands that run something on this machine.
+// The standalone `board`: board's CLI with the commands that run something on this machine.
 import { main } from './main.ts'
 import { local } from './local.ts'
 

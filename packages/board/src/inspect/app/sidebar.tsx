@@ -94,7 +94,7 @@ export function Sidebar({ state, current, onCollapse }: { state: State; current:
                   menu={
                     <>
                       <MenuItem onClick={() => copy(channel.path)}>copy name</MenuItem>
-                      <MenuItem onClick={() => copy(`vb read ${channel.path}`)}>copy vb read command</MenuItem>
+                      <MenuItem onClick={() => copy(`board read ${channel.path}`)}>copy board read command</MenuItem>
                     </>
                   }
                 >

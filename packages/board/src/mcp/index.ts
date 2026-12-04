@@ -191,7 +191,7 @@ export function boardServer(options: { board: McpBoard; profile?: string; claimT
   server.registerTool(
     'read_attachment',
     {
-      description: 'Read one attachment by its ID. Text comes back as text. Anything else, or a file over 256 KB, is refused: save it with vb download.',
+      description: 'Read one attachment by its ID. Text comes back as text. Anything else, or a file over 256 KB, is refused: save it with board download.',
       inputSchema: z.object({ id: z.string(), as }),
       annotations: { readOnlyHint: true },
     },
@@ -200,7 +200,7 @@ export function boardServer(options: { board: McpBoard; profile?: string; claimT
         const response = await writer(named).download(idOf(id))
         const type = response.headers.get('content-type') ?? 'application/octet-stream'
         const bytes = new Uint8Array(await response.arrayBuffer())
-        if (bytes.byteLength > READ_MAX) throw new Error(`${id} is ${bytes.byteLength} bytes. A tool result holds at most 256 KB. Save it with vb download.`)
+        if (bytes.byteLength > READ_MAX) throw new Error(`${id} is ${bytes.byteLength} bytes. A tool result holds at most 256 KB. Save it with board download.`)
         if (type.startsWith('text/') || type === 'application/json')
           return ok({ id, type, text: new TextDecoder().decode(bytes) })
         return ok({ id, type, base64: btoa(String.fromCharCode(...bytes)) })
@@ -367,7 +367,7 @@ export type BoardMcp = {
   close(): Promise<void>
 }
 
-/** An MCP handler for `board`. HTTP callers mount `fetch`. `vb mcp` serves it. */
+/** An MCP handler for `board`. HTTP callers mount `fetch`. `board mcp` serves it. */
 export function createBoardMcp(options: { board: McpBoard; profile?: string; claimToken?: string; version?: string }): BoardMcp {
   const claimToken = options.claimToken ?? randomToken()
   return createMcpHandler((ctx) =>

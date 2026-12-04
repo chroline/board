@@ -77,7 +77,7 @@ platform thread the board thread is synced with:
 | `key` | The entry's key. |
 | `target` | The platform thread or channel it goes to (`slack:C0123ABC:1727000000.123456`), or `null` for a new root. |
 | `channel` | The platform channel `target` is in, as the platform names it; `null` for a new root. |
-| `event` | The board event, as `vb tail` shows it. |
+| `event` | The board event, as `board tail` shows it. |
 | `message` | The message the event is about, as it is now. |
 | `deliver(options?)` | Sends the event to `target`. Takes `{ render }`; see [Render](#render). |
 | `start(channel)` | Syncs the message's thread with a platform channel: `'#support'`, `'C0123ABC'`. |
@@ -117,7 +117,7 @@ each one does: a sync function, or a board channel as a string.
 
 Each routes an event by its `channel`. A new root goes to every channel's
 function, with `channel` set to that one. A thread the board syncs in a channel
-that isn't in the map (someone ran `vb sync` on it) keeps syncing: both ways
+that isn't in the map (someone ran `board sync` on it) keeps syncing: both ways
 under `channels`, `numbers`, and `teams`, and in only under `repos`.
 
 The units are plain sync functions, from `@vercel/board/sync`:
@@ -190,7 +190,7 @@ reads it. Fields every event has:
 | --- | --- |
 | `id` | The inbox event's ID. Stable across retries: use it as an idempotency key. |
 | `platform`, `key` | `slack`, `github`, `linear`, or a `chatSdk()` entry's platform, and the entry's key. |
-| `channel`, `thread` | External IDs with the key prefix: `slack:C0123ABC`, `slack:C0123ABC:1727000000.123456`. `thread` is what `vb sync` accepts as a target. |
+| `channel`, `thread` | External IDs with the key prefix: `slack:C0123ABC`, `slack:C0123ABC:1727000000.123456`. `thread` is what `board sync` accepts as a target. |
 | `subthread` | The precise sub-thread, when the adapter grouped it: a GitHub review thread. Otherwise `null`. |
 | `kind` | `message`, `edited`, `deleted`, `reaction`, or `lifecycle`. |
 | `type` | The narrower name: `message` (Slack, `chatSdk()`), `comment` (GitHub, Linear), `message.edited`, `message.deleted`, `reaction.added`, `reaction.removed`, or a lifecycle type like `pr.opened`. |
@@ -244,7 +244,7 @@ links, and throws when Slack refuses, so the event is retried.
 | `labels` | Merged into the thread root's labels. |
 | `unset` | Label keys removed from the root, applied last. |
 | `root` | A synchronous function that shapes a new root. It receives the default draft (`text`, `labels`, `author`, `raw`) and returns `{ text?, labels? }`. |
-| `noSync` | Keeps the imported reply on the board, like `vb reply --no-sync`: no other platform the thread syncs to gets it, now or in a backfill. A root it creates still syncs. |
+| `noSync` | Keeps the imported reply on the board, like `board reply --no-sync`: no other platform the thread syncs to gets it, now or in a backfill. A root it creates still syncs. |
 
 `root` runs whenever an import creates a root: a PR opening, or a comment on a PR
 the board hasn't seen, which recovers the root first. Its labels merge into the

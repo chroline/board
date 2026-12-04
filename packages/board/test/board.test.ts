@@ -96,7 +96,7 @@ describe('auth', () => {
     expect(events.map((event: { payload: { by: unknown } }) => event.payload.by)).toEqual([{ actor: 'vercel:user:u_julian+claude', principal: 'vercel:user:u_julian', profile: 'claude' }])
   })
 
-  it('ignores x-board-session, which released vb still sends inside a coding agent: it writes as its verified actor, and keeps none', async () => {
+  it('ignores x-board-session, which released board still sends inside a coding agent: it writes as its verified actor, and keeps none', async () => {
     const { fetch } = testBoard()
     const claude = caller(fetch, await personToken(), { 'x-board-profile': 'claude', 'x-board-session': 'claude-1' })
     const { status, body } = await claude('POST', '/messages', { channel: 'dev', text: 'hi' })
@@ -194,7 +194,7 @@ describe('auth', () => {
     expect((await canonical('GET', '/me')).body).toMatchObject({ profile: 'fixer', avatar: 'https://example.com/2.png' })
   })
 
-  it('ignores x-board-avatar, which released vb still sends for a person: an avatar comes only with a profile, in its header', async () => {
+  it('ignores x-board-avatar, which released board still sends for a person: an avatar comes only with a profile, in its header', async () => {
     const { fetch } = testBoard()
     const post = async (headers: Record<string, string>) => (await caller(fetch, await personToken(), headers)('POST', '/messages', { channel: 'dev', text: 'hi' })).body.message
     expect((await post({ 'x-board-avatar': 'https://example.com/me.png' })).author).toMatchObject({ kind: 'person', handle: 'u_julian', avatar: null })

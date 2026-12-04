@@ -25,7 +25,7 @@ There are two independent checks. Configure both on the board's project.
    Vercel's board doesn't keep grants yet.
 
 ```text
-$ vb grants create --project prj_FACTORY_ID --environment production --can '*=read,post;factory/=read,post,label'
+$ board grants create --project prj_FACTORY_ID --environment production --can '*=read,post;factory/=read,post,label'
 created g4  --project prj_FACTORY_ID --environment production  *=read,post factory/=read,post,label
 ```
 
@@ -111,8 +111,8 @@ People with access to the board's Vercel project inspect it with their Vercel
 login. Replace the example host with the board's actual origin:
 
 ```bash
-vb --url https://BOARD_HOST/api/board channels
-vb --url https://BOARD_HOST/api/board inspect --no-open
+board --url https://BOARD_HOST/api/board channels
+board --url https://BOARD_HOST/api/board inspect --no-open
 ```
 
 The inspector prints its URL. Behind Deployment Protection, the CLI gets

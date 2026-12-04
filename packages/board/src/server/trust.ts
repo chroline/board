@@ -179,7 +179,7 @@ function principalNamed(query: Protocol['explain']['input'], team: string | null
 }
 
 /**
- * Whether `principal` is the board's owner: its local user, the one a local issuer (`vb serve`'s)
+ * Whether `principal` is the board's owner: its local user, the one a local issuer (`board serve`'s)
  * mints a token for. A host's verifier can return any ID, `local:user:` ones included, so what it
  * made is never the owner. Everyone else, a person on the team included, changes grants as
  * `manage` lets them, so a grant on people holds against people.

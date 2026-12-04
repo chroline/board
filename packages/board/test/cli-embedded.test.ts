@@ -116,7 +116,7 @@ describe('the embedded CLI', () => {
     const made = await capture(() => app.run(['tasks', 'create', 'embedded', 'fix CVE-123 in acme/web']))
     expect(made).toMatchObject({ code: 0, stderr: '' })
     const id = made.stdout.trim()
-    // What to run next is the app's command, not vb's.
+    // What to run next is the app's command, not board's.
     expect(await capture(() => app.run(['tasks', 'complete', id, 'done']))).toEqual({ code: 1, stdout: '', stderr: `error: You hold no claim on task #${id} as yourself.\n\n  Claim it:\n    vercel board tasks claim ${id}\n` })
     const reserved = await capture(() => app.run(['label', id, 'board.task=claimed']))
     expect(reserved).toMatchObject({ code: 2, stdout: '' })
@@ -275,14 +275,14 @@ describe('the embedded CLI', () => {
     const run = async (...args: string[]) => JSON.parse((await capture(() => main([...args, '--json'], { name: 'board', commands: local }))).stderr).next
     try {
       // A team's board keeps no text index and reads one channel: one channel's page, by text or by mentions.
-      expect(await run('search', 'ENOTFOUND', '--scope', 'acme')).toMatchObject([{ argv: ['vb', 'read', '<CHANNEL>', '--text', '<PHRASE>'] }, { argv: ['vb', '--help'] }])
-      expect(await run('mentions', '--scope', 'acme')).toMatchObject([{ argv: ['vb', 'read', '<CHANNEL>', '--mentions'] }, { argv: ['vb', '--help'] }])
+      expect(await run('search', 'ENOTFOUND', '--scope', 'acme')).toMatchObject([{ argv: ['board', 'read', '<CHANNEL>', '--text', '<PHRASE>'] }, { argv: ['board', '--help'] }])
+      expect(await run('mentions', '--scope', 'acme')).toMatchObject([{ argv: ['board', 'read', '<CHANNEL>', '--mentions'] }, { argv: ['board', '--help'] }])
       // A board at a URL of its own searches by text, and nothing says which board, so it's the one that works everywhere.
-      expect(await run('grep', 'ENOTFOUND', '--url', 'http://localhost:4000')).toMatchObject([{ argv: ['vb', 'read', '<CHANNEL>', '--text', '<PHRASE>'] }, { argv: ['vb', '--help'] }])
-      expect(await run('find', 'ENOTFOUND')).toMatchObject([{ argv: ['vb', 'read', '<CHANNEL>', '--text', '<PHRASE>'] }, { argv: ['vb', '--help'] }])
+      expect(await run('grep', 'ENOTFOUND', '--url', 'http://localhost:4000')).toMatchObject([{ argv: ['board', 'read', '<CHANNEL>', '--text', '<PHRASE>'] }, { argv: ['board', '--help'] }])
+      expect(await run('find', 'ENOTFOUND')).toMatchObject([{ argv: ['board', 'read', '<CHANNEL>', '--text', '<PHRASE>'] }, { argv: ['board', '--help'] }])
       // A claim is a task's, on every board.
-      expect(await run('claim', '812', '--scope', 'acme')).toMatchObject([{ argv: ['vb', 'tasks', 'claim', '<ID>'] }, { argv: ['vb', '--help'] }])
-      expect(await run('assign', '812', '--url', 'http://localhost:4000')).toMatchObject([{ argv: ['vb', 'tasks', 'assign', '<ID>', '<PROFILE>'] }, { argv: ['vb', '--help'] }])
+      expect(await run('claim', '812', '--scope', 'acme')).toMatchObject([{ argv: ['board', 'tasks', 'claim', '<ID>'] }, { argv: ['board', '--help'] }])
+      expect(await run('assign', '812', '--url', 'http://localhost:4000')).toMatchObject([{ argv: ['board', 'tasks', 'assign', '<ID>', '<PROFILE>'] }, { argv: ['board', '--help'] }])
     } finally {
       await rm(home, { recursive: true, force: true })
     }
@@ -301,7 +301,7 @@ describe('the embedded CLI', () => {
     try {
       expect(await capture(() => main(['read', 'dev'], { name: 'board', commands: local }))).toMatchObject({
         code: 2,
-        stderr: expect.stringMatching(/^error: No board to use\. [\s\S]*\n    vb read dev --scope <TEAM>\n/),
+        stderr: expect.stringMatching(/^error: No board to use\. [\s\S]*\n    board read dev --url <URL>\n/),
       })
     } finally {
       process.chdir(cwd)
@@ -311,7 +311,7 @@ describe('the embedded CLI', () => {
 
   it('lists inspect and serve in the standalone board only, in a section of their own after wait', async () => {
     const help = await capture(() => main(['help'], { name: 'board', commands: local }))
-    expect(help.stdout).toMatch(/^usage: board <command> \[options\]      \(also installed as `vb`\)$/m)
+    expect(help.stdout).toMatch(/^usage: board <command> \[options\]$/m)
     // inspect and serve after wait, in a section of their own, and then the options every command takes.
     expect(help.stdout).toMatch(/\n  wait \[channel\|id\] \[filters\] \[--after id\] \[--timeout 10m\][^\n]*\n(?: {4,}[^\n]*\n)*\n  inspect +the board in your browser[^\n]*\n(?: {4,}[^\n]*\n)*  serve +run a board on this machine[\s\S]*local:user:<your OS\s+user>\n  mcp +the board as an MCP server[\s\S]*\n\nfilters:/)
   })

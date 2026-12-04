@@ -25,7 +25,7 @@ afterAll(async () => {
 /** A board on `backend`, whose tokens come from the local test issuer, as `localBoard()`'s do. */
 const on = (backend: ReturnType<typeof postgres>) => board({ backend, authenticate: oidcTokens({ ...testAuth, local: testLocal }), url: BOARD_URL })
 
-/** A handle on the board behind `fetch`, as `vb conformance` checks it, with `token`'s credentials. */
+/** A handle on the board behind `fetch`, as `board conformance` checks it, with `token`'s credentials. */
 const over = (fetch: (request: Request) => Promise<Response>, token: () => Promise<string>) =>
   board({ backend: http(BOARD_URL, { fetch: bearer((input, init) => fetch(new Request(input, init)), token) }) }).as(null)
 

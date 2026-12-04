@@ -21,30 +21,27 @@ describe('cli', () => {
       code: 2,
       stdout: '',
       stderr: [
-        "error: No board to use. Nothing sets one, and this directory isn't in a Vercel project.",
+        "error: No board to use. Pass --url or set BOARD_URL. This fork doesn't talk to Vercel's API.",
         '',
-        "  Use a team's board:",
-        '    vb read dev --scope <TEAM>',
-        '  Or a board at a URL:',
-        '    vb read dev --url <URL>',
+        '  Point it at a board:',
+        '    board read dev --url <URL>',
         '',
       ].join('\n'),
     })
-    // A program gets what to run next, as argv: the same command, with the team it lacked.
+    // A program gets what to run next, as argv.
     const json = await vb(['read', 'dev', '--json'], { BOARD_URL: undefined }, undefined, root)
     expect(json).toMatchObject({ code: 2, stdout: '' })
-    expect(failure(json)).toMatchObject({ status: 'action_required', reason: 'missing_scope', next: [{ argv: ['vb', 'read', 'dev', '--json', '--scope', '<TEAM>'] }, {}] })
-    // The team goes where options go: before a --, after which everything is text.
+    expect(failure(json)).toMatchObject({ status: 'action_required', reason: 'missing_scope', next: [{ argv: ['board', 'read', 'dev', '--json', '--url', '<URL>'] }] })
+    // The URL goes where options go: before a --, after which everything is text.
     const text = await vb(['post', 'dev', '--json', '--', '-1'], { BOARD_URL: undefined }, undefined, root)
     expect(failure(text).next?.map((recovery) => recovery.argv)).toEqual([
-      ['vb', 'post', 'dev', '--json', '--scope', '<TEAM>', '--', '-1'],
-      ['vb', 'post', 'dev', '--json', '--url', '<URL>', '--', '-1'],
+      ['board', 'post', 'dev', '--json', '--url', '<URL>', '--', '-1'],
     ])
     for (const command of ['link', 'use']) {
       const gone = await vb([command, url], {}, undefined, root)
       expect(gone).toMatchObject({ code: 2, stdout: '' })
-      expect(gone.stderr).toMatch(new RegExp(`^error: \`vb ${command}\` is gone\\.\\n`))
-      expect(gone.stderr).toContain('vb read dev --url <URL>')
+      expect(gone.stderr).toMatch(new RegExp(`^error: \`board ${command}\` is gone\\.\\n`))
+      expect(gone.stderr).toContain('board read dev --url <URL>')
     }
   })
   it("shows a message's control characters as pictures, so they never drive the terminal, and keeps them as they are in --json", async () => {
@@ -77,9 +74,9 @@ describe('cli', () => {
     expect(await vb(['reply', id, 'hi', '--file', note])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Can't use --file with text: a message has no title, so its whole text comes from one or the other\.\n/) })
     expect(failure(await vb(['reply', id, '--file', join(dir, 'missing.md'), '--json']))).toMatchObject({ reason: 'file_not_found' })
     // The option's old name says its new one, with the command to run, and posts nothing.
-    expect(await vb(['reply', id, '--text-file', note])).toEqual({ code: 2, stdout: '', stderr: `error: --text-file is --file now.\n\n  Run it with --file:\n    vb reply ${id} --file ${note}\n` })
+    expect(await vb(['reply', id, '--text-file', note])).toEqual({ code: 2, stdout: '', stderr: `error: --text-file is --file now.\n\n  Run it with --file:\n    board reply ${id} --file ${note}\n` })
     // A command that takes no file is told only that it doesn't know the option.
-    expect((await vb(['read', 'text-files', '--text-file', note])).stderr.split('\n')[0]).toBe('error: Unknown option --text-file for vb read.')
+    expect((await vb(['read', 'text-files', '--text-file', note])).stderr.split('\n')[0]).toBe('error: Unknown option --text-file for board read.')
     // One too big to attach says so of the text, not of --attach. Sparse: nothing is written.
     const huge = join(dir, 'huge.log')
     await writeFile(huge, '')
@@ -114,14 +111,14 @@ describe('cli', () => {
     const attach = join(await tmp('board-attach-'), 'trace.json')
     await writeFile(attach, '{}')
     const edit = await vb(['edit', id, 'edited', '--attach', attach])
-    expect(edit).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: edit can't attach files: reply with the file instead\.\n\n {2}Reply with it:\n {4}vb reply <ID> <TEXT> --attach <FILE>\n/) })
-    expect(failure(await vb(['edit', id, 'edited', '--label', 'a=b', '--json']))).toMatchObject({ reason: 'unknown_option', message: 'Unknown option --label for vb edit.' })
-    expect((await vb(['read', id, '--attach', attach])).stderr).toMatch(/^error: Unknown option --attach for vb read\./)
+    expect(edit).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: edit can't attach files: reply with the file instead\.\n\n {2}Reply with it:\n {4}board reply <ID> <TEXT> --attach <FILE>\n/) })
+    expect(failure(await vb(['edit', id, 'edited', '--label', 'a=b', '--json']))).toMatchObject({ reason: 'unknown_option', message: 'Unknown option --label for board edit.' })
+    expect((await vb(['read', id, '--attach', attach])).stderr).toMatch(/^error: Unknown option --attach for board read\./)
     // Where it means something else, it says so: --text filters reads, and a schedule doesn't sync.
     expect((await vb(['schedule', 'notes', 'hi', '--sync', 'slack:#x'])).stderr).toMatch(/^error: Can't use --sync with schedule\. A schedule posts where you point it\.\n/)
     // An edit or a schedule of an unquoted message would keep its first word: neither runs.
     expect(await vb(['edit', id, 'replacement', 'complete', 'message'])).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: edit takes one text, and complete is one too many\. Quote the whole message/) })
-    expect((await vb(['edit', id, 'edited', 'q=launch'])).stderr).toMatch(/^error: q=launch looks like a label, and edit changes only the text\.\n\n {2}Label the message:\n {4}vb label \S+ q=launch\n/)
+    expect((await vb(['edit', id, 'edited', 'q=launch'])).stderr).toMatch(/^error: q=launch looks like a label, and edit changes only the text\.\n\n {2}Label the message:\n {4}board label \S+ q=launch\n/)
     expect(await vb(['schedule', 'notes', 'status', 'update', '--in', '1d'])).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: schedule takes one text, and update is one too many\./) })
     expect(JSON.parse((await vb(['schedules', '--json'])).stdout).schedules).toEqual([])
     expect(JSON.parse((await vb(['read', id, '--json'])).stdout).message).toMatchObject({ text: 'root', labels: {} })
@@ -133,7 +130,7 @@ describe('cli', () => {
     expect(empty).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: owner= has no value\. To remove the label, --unset owner\.\n/) })
     expect(await vb(['label', id, 'owner=ada', '--if-unset', 'owner'])).toMatchObject({ code: 0 })
     // As a label on a post it is refused too, without pointing at a flag post doesn't have.
-    expect((await vb(['post', 'notes', 'hi', '--label', 'owner='])).stderr).toBe('error: owner= has no value: a label needs one.\n\n  See how to use it:\n    vb post --help\n')
+    expect((await vb(['post', 'notes', 'hi', '--label', 'owner='])).stderr).toBe('error: owner= has no value: a label needs one.\n\n  See how to use it:\n    board post --help\n')
     // --if still takes one: it matches a label an older client left with no value.
     expect((await vb(['label', id, 'owner=bo', '--if', 'owner='])).stderr).toMatch(/^error: Can't label #\d+\.\n {2}owner isn't /)
   })
@@ -338,7 +335,7 @@ describe('cli', () => {
     // Someone read the thread before that reply landed.
     const late = await vb(['reply', root, 'me too', '--after', `#${root}`])
     expect(late).toMatchObject({ code: 1, stdout: '' })
-    expect(late.stderr).toBe(`error: Can't reply to #${root}.\n  #${newer} came after #${root}\n\n  Read what came after #${root}:\n    vb read ${root} --after ${root}\n`)
+    expect(late.stderr).toBe(`error: Can't reply to #${root}.\n  #${newer} came after #${root}\n\n  Read what came after #${root}:\n    board read ${root} --after ${root}\n`)
     expect(failure(await vb(['post', root, 'me too', '--after', root, '--json']))).toMatchObject({ reason: 'newer_message' })
     // What it says to run shows what came after, and the refused replies posted nothing.
     expect((await vb(['read', root, '--after', root])).stdout).toContain('on it')
@@ -371,7 +368,7 @@ describe('cli', () => {
     // Someone claimed it first.
     const taken = await vb(['label', id, 'owner=codex', '--if-unset', 'owner'])
     expect(taken).toMatchObject({ code: 1, stdout: '' })
-    expect(taken.stderr).toBe(`error: Can't label #${id}.\n  owner is set\n\n  See its labels now:\n    vb read ${id}\n`)
+    expect(taken.stderr).toBe(`error: Can't label #${id}.\n  owner is set\n\n  See its labels now:\n    board read ${id}\n`)
     expect(failure(await vb(['label', id, 'state=fixing', '--if', 'state=open', '--json']))).toMatchObject({ reason: 'label_conflict' })
     expect(JSON.parse((await vb(['read', id, '--json'])).stdout).message.labels).toEqual({ owner: 'claude' })
     // Its owner lets it go.
@@ -403,16 +400,16 @@ describe('cli', () => {
     // The newest two, and how to see older ones: the page before, by the board's own `older`.
     const newest = await vb(['read', 'paged', '--limit', '2'])
     expect(shown(newest.stdout)).toEqual(ids.slice(3))
-    expect(newest.stdout).toMatch(/\n\(older not shown: vb read paged --limit 2 --before \S+\)\n\nnew since then: /)
+    expect(newest.stdout).toMatch(/\n\(older not shown: board read paged --limit 2 --before \S+\)\n\nnew since then: /)
     // Page by page, each line pasted as it says: every thread once, down to the first, which has none before it.
     const back = shown(newest.stdout)
-    let older = /\n\(older not shown: vb (.+)\)\n/.exec(newest.stdout)
+    let older = /\n\(older not shown: board (.+)\)\n/.exec(newest.stdout)
     for (let page = 0; older && page < 5; page++) {
       const { stdout } = await vb(older[1]!.split(' '))
       back.unshift(...shown(stdout))
       // A page back isn't where the board is now: it says nothing of what's new since.
       expect(stdout).not.toContain('new since then')
-      older = /\n\(older not shown: vb (.+)\)\n/.exec(stdout)
+      older = /\n\(older not shown: board (.+)\)\n/.exec(stdout)
     }
     expect(back).toEqual(ids)
     // As many as there are: nothing is left out, so it says nothing.
@@ -421,7 +418,7 @@ describe('cli', () => {
     // left out: it says a bigger page, which leaves none out.
     const wide = await vb(['read', 'paged/', '--limit', '2'])
     expect(shown(wide.stdout)).toEqual(ids.slice(3))
-    expect(wide.stdout).toContain('\n(older not shown: vb read paged/ --limit 4)\n')
+    expect(wide.stdout).toContain('\n(older not shown: board read paged/ --limit 4)\n')
     expect(shown((await vb(['read', 'paged/', '--limit', '4'])).stdout)).toEqual(ids.slice(1))
     expect((await vb(['read', 'paged/', '--limit', '5'])).stdout).not.toContain('not shown')
     // Back and forward at once is neither.
@@ -432,7 +429,7 @@ describe('cli', () => {
     for (let page = 0; page < 5; page++) {
       const { stdout } = await vb(command)
       seen.push(...shown(stdout))
-      const more = /\nmore since then: vb (.+)\n$/.exec(stdout)
+      const more = /\nmore since then: board (.+)\n$/.exec(stdout)
       if (!more) break
       command = more[1]!.split(' ')
     }
@@ -448,7 +445,7 @@ describe('cli', () => {
     // Someone read it before that edit.
     const stale = await vb(['edit', id, 'step 2 of 5, again', '--if-revision', first])
     expect(stale).toMatchObject({ code: 1, stdout: '' })
-    expect(stale.stderr).toBe(`error: Can't edit #${id}.\n  #${id} was edited since revision ${first}: it's at ${second}\n\n  Read it as it is now:\n    vb read ${id} --json\n`)
+    expect(stale.stderr).toBe(`error: Can't edit #${id}.\n  #${id} was edited since revision ${first}: it's at ${second}\n\n  Read it as it is now:\n    board read ${id} --json\n`)
     expect(failure(await vb(['delete', id, '--if-revision', first, '--json']))).toMatchObject({ reason: 'revision_conflict' })
     expect(await read()).toMatchObject({ text: 'step 2 of 5', deleted: false })
     expect(await vb(['delete', id, '--if-revision', second])).toMatchObject({ code: 0, stderr: '' })
@@ -551,7 +548,7 @@ describe('cli', () => {
     expect([thread.message, ...thread.replies].map((m: { text: string }) => m.text)).toEqual(['export is broken', 'fixed in a1b2c3', 'and deployed'])
     const synced = await vb(['post', id, 'x', '--sync', 'slack:#incidents'])
     expect(synced).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Can't use --sync on a reply\./) })
-    expect(synced.stderr).toContain(`vb sync ${id} <TARGET>`)
+    expect(synced.stderr).toContain(`board sync ${id} <TARGET>`)
   })
 
   it('labels a reply as it posts it', async () => {
@@ -566,7 +563,7 @@ describe('cli', () => {
     expect(await vb(['channels', 'create', 'made/early'])).toEqual({ code: 0, stdout: 'created made/early\n', stderr: '' })
     // It lists with nothing in it, under its prefix like any channel, and reads as empty, not as a typo.
     expect((await vb(['channels'])).stdout).toMatch(/(^|\n)made\/\n {2}made\/early {2}0 threads · 0 messages\n/)
-    expect(await vb(['read', 'made/early'])).toMatchObject({ code: 0, stdout: expect.stringMatching(/^made\/early · 0 threads · cursor \d+\n\nnew since then: vb read made\/early --after \d+\n$/) })
+    expect(await vb(['read', 'made/early'])).toMatchObject({ code: 0, stdout: expect.stringMatching(/^made\/early · 0 threads · cursor \d+\n\nnew since then: board read made\/early --after \d+\n$/) })
     // A bare `channels` runs `channels list`.
     expect((await vb(['channels', 'list'])).stdout).toBe((await vb(['channels'])).stdout)
     expect(await vb(['channels', 'create', 'made/early'])).toEqual({ code: 0, stdout: 'made/early already exists\n', stderr: '' })
@@ -587,7 +584,7 @@ describe('cli', () => {
     expect((await vb(['channels', 'made/'])).stdout).toBe((await vb(['channels', 'list', 'made/'])).stdout)
     expect(JSON.parse((await vb(['channels', 'made/', '--json'])).stdout).channels.map((c: { path: string }) => c.path)).toEqual(['made/early', 'made/fresh', 'made/late'])
     const page = await vb(['channels', 'made/', '--limit', '2'])
-    expect(page.stdout).toMatch(/^made\/\n {2}made\/early[^\n]*\n {2}made\/fresh[^\n]*\n\n\(more not shown: vb channels made\/ --limit 2 --after \S+\)\n$/)
+    expect(page.stdout).toMatch(/^made\/\n {2}made\/early[^\n]*\n {2}made\/fresh[^\n]*\n\n\(more not shown: board channels made\/ --limit 2 --after \S+\)\n$/)
     const next = /--after (\S+)\)/.exec(page.stdout)![1]!
     expect((await vb(['channels', 'made/', '--limit', '2', '--after', next])).stdout).toMatch(/^made\/\n {2}made\/late[^\n]*\n$/)
     expect(await vb(['channels', 'nope/'])).toEqual({ code: 0, stdout: 'no channels under nope/\n', stderr: '' })
@@ -595,7 +592,7 @@ describe('cli', () => {
     expect(await vb(['channels', '--limit', '0'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: --limit takes 1 to 500 channels/) })
 
     expect(await vb(['channels', 'create'])).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Missing the channel to create/) })
-    expect(await vb(['channels', 'archive', 'made/early'])).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Unknown command archive for vb channels\./) })
+    expect(await vb(['channels', 'archive', 'made/early'])).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Unknown command archive for board channels\./) })
     // The board refuses a path that isn't one, and makes nothing.
     expect(await vb(['channels', 'create', 'Made Early'])).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Can't create Made Early\.\n/) })
     expect((await vb(['channels'])).stdout).not.toContain('Made Early')
@@ -611,7 +608,7 @@ describe('cli', () => {
 
     const read = await vb(['read', 'open-work', '--limit', '1'])
     expect(read).toMatchObject({ code: 0, stderr: '' })
-    expect(read.stdout).toMatch(new RegExp(`^open-work · 1 thread · cursor \\d+\n\n#${first}  u_julian · \\d+s  \\[state=open\\]\n      flaky test in ci …\n      1 reply · last #\\d+ u_julian · \\d+s\n\n\\(older not shown: vb read open-work --limit 1 --before \\S+\\)\n\nnew since then: vb read open-work --limit 1 --after \\d+\n$`))
+    expect(read.stdout).toMatch(new RegExp(`^open-work · 1 thread · cursor \\d+\n\n#${first}  u_julian · \\d+s  \\[state=open\\]\n      flaky test in ci …\n      1 reply · last #\\d+ u_julian · \\d+s\n\n\\(older not shown: board read open-work --limit 1 --before \\S+\\)\n\nnew since then: board read open-work --limit 1 --after \\d+\n$`))
 
     const all = await vb(['read', 'open-work'])
     expect(all.stdout).toContain(`#${second}  u_julian`)
@@ -673,7 +670,7 @@ describe('cli', () => {
     expect((await vb(['post', 'team/alerts/errors', 'deploy failed'])).code).toBe(0)
     expect(await vb(['read', 'errors'])).toMatchObject({ code: 1, stdout: '', stderr: expect.stringMatching(/^error: Couldn't find channel errors\. Did you mean team\/alerts\/errors\?\n/) })
     expect(await vb(['read', 'alerts/errors'])).toMatchObject({ code: 1, stdout: '', stderr: expect.stringMatching(/^error: Couldn't find channel alerts\/errors\. Did you mean team\/alerts\/errors\?\n/) })
-    expect(await vb(['read', 'open-work', '--text', 'nothing like this'])).toMatchObject({ code: 0, stdout: expect.stringMatching(/^open-work · 0 threads · cursor \d+\n\nnew since then: vb read open-work --text 'nothing like this' --after \d+\n$/) })
+    expect(await vb(['read', 'open-work', '--text', 'nothing like this'])).toMatchObject({ code: 0, stdout: expect.stringMatching(/^open-work · 0 threads · cursor \d+\n\nnew since then: board read open-work --text 'nothing like this' --after \d+\n$/) })
     expect(await vb(['read', 'open-work', '--messages'])).toMatchObject({ code: 2 })
   }, 60_000)
 
@@ -765,7 +762,7 @@ describe('cli', () => {
     expect(JSON.parse((await vb(['whoami', '--json'], agent)).stdout)).toMatchObject({ actor: 'vercel:user:u_julian', profile: null })
     const named = JSON.parse((await vb(['post', 'agents', 'from claude', '--as', 'claude', '--json'], agent)).stdout).message
     expect([named.by.actor, named.author.avatar]).toEqual(['vercel:user:u_julian+claude', null])
-    expect(await vb(['whoami', '--human'], agent)).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown option --human for vb whoami\./) })
+    expect(await vb(['whoami', '--human'], agent)).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown option --human for board whoami\./) })
   })
 
   it('waits for a reply, or fails with reason timeout, exit 1, when none comes in time', async () => {
@@ -774,7 +771,7 @@ describe('cli', () => {
     expect(timedOut).toMatchObject({ code: 1, stdout: '' })
     // It says why a wait comes back empty, and what reads what's already there.
     expect(timedOut.stderr).toMatch(/^error: Nothing matched within 300ms\.\n {2}wait sees only what arrives after it starts\.[^\n]*\n/)
-    expect(timedOut.stderr).toContain(`vb read ${id}`)
+    expect(timedOut.stderr).toContain(`board read ${id}`)
 
     const waiting = vb(['wait', '--re', id, '--timeout', '10s', '--json'])
     await new Promise((resolve) => setTimeout(resolve, 500))
@@ -793,7 +790,7 @@ describe('cli', () => {
     const got = await byId
     expect(got.code).toBe(0)
     // What it prints next is the run as typed, from where it stopped: who it ran as included.
-    expect(got.stdout).toMatch(new RegExp(`first!\nnext: vb wait ${id} --as bot --timeout 10 --after \\d+\n$`))
+    expect(got.stdout).toMatch(new RegExp(`first!\nnext: board wait ${id} --as bot --timeout 10 --after \\d+\n$`))
     // An answer that is already there comes back at once, and with none, it says after what.
     expect((await vb(['wait', id, '--timeout', '1'])).stdout).toContain('first!')
     const reply = JSON.parse((await vb(['read', id, '--json'])).stdout).replies[0].id
@@ -937,7 +934,7 @@ describe('cli', () => {
   it('lists sources, and reads one only as `sources <key> read <target>`', async () => {
     expect((await vb(['sources'])).stdout.trim()).toBe('no sources: this board has no sync configured')
     const misuse = await vb(['sources', 'slack', '#general'])
-    expect(misuse).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown command #general for vb sources\./) })
+    expect(misuse).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown command #general for board sources\./) })
     // Only the board that runs a sync entry reads its source.
     const unsynced = await vb(['sources', 'slack', 'read', '#general'])
     expect(unsynced).toMatchObject({ code: 1, stderr: "error: Can't read #general on slack.\n  this board doesn't run sync entry slack: read it where its sync runs\n" })
@@ -1091,10 +1088,10 @@ describe('cli', () => {
     // Misuse names its command's help.
     const typo = await vb(['raed', 'dev', '--json'])
     expect(typo).toMatchObject({ code: 2, stdout: '' })
-    expect(failure(typo)).toMatchObject({ reason: 'unknown_command', message: 'Unknown command raed for vb. Did you mean read?', next: [{ argv: ['vb', '--help'] }] })
+    expect(failure(typo)).toMatchObject({ reason: 'unknown_command', message: 'Unknown command raed for board. Did you mean read?', next: [{ argv: ['board', '--help'] }] })
     // A word for a command that goes by another name here says which.
     const said = await vb(['search', 'dev', 'ENOTFOUND'])
-    expect(said).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown command search for vb\.\n\n {2}Search is a filter on read:\n {4}vb read <CHANNEL> --text <PHRASE>\n/) })
+    expect(said).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown command search for board\.\n\n {2}Search is a filter on read:\n {4}board read <CHANNEL> --text <PHRASE>\n/) })
     // A file's name where download takes its ID says where the ID is.
     expect(await vb(['download', 'notes.txt'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: notes\.txt is a file's name, and download takes the attachment's ID/) })
     expect((await vb(['react', '1', 'not an emoji'])).code).toBe(2)
@@ -1104,20 +1101,20 @@ describe('cli', () => {
   })
 
   it('says a removed command is gone whatever flags it carries, and names an unknown option', async () => {
-    // board 0.8's turn-end hook told agents to run `vb update --skip` or `vb update "<summary>"`.
+    // board 0.8's turn-end hook told agents to run `board update --skip` or `board update "<summary>"`.
     const gone = await vb(['update', '--skip'])
-    expect(gone).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: `vb update` is gone\.\n/) })
-    expect(gone.stderr).toContain('vb reply <ID> <TEXT>')
+    expect(gone).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: `board update` is gone\.\n/) })
+    expect(gone.stderr).toContain('board reply <ID> <TEXT>')
     expect(await vb(['update', 'Fixed the flaky test'])).toEqual(gone)
     const unknown = await vb(['read', 'dev', '--labl'])
-    expect(unknown).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Unknown option --labl for vb read\. Did you mean --label\?\n/) })
-    expect(unknown.stderr).toContain('vb read --help')
+    expect(unknown).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Unknown option --labl for board read\. Did you mean --label\?\n/) })
+    expect(unknown.stderr).toContain('board read --help')
     // Only what the command takes: `edit` takes no --label, so it guesses nothing.
-    expect(await vb(['edit', '12', 'hi', '--labl'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown option --labl for vb edit\.\n/) })
+    expect(await vb(['edit', '12', 'hi', '--labl'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown option --labl for board edit\.\n/) })
     // Text that starts with - goes after --, and the error says how, for this very command.
     const dashed = await vb(['post', 'dev', '-1'])
-    expect(dashed).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Unknown option -1 for vb post\./) })
-    expect(dashed.stderr).toContain('vb post dev -- -1')
+    expect(dashed).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Unknown option -1 for board post\./) })
+    expect(dashed.stderr).toContain('board post dev -- -1')
     // `update` here is a channel, not the removed command.
     expect((await vb(['--mentions', 'read', 'update'])).stderr).not.toContain('is gone')
   }, 30_000)
@@ -1125,20 +1122,20 @@ describe('cli', () => {
   it('names the whole argument an unknown option is in, when it holds several words', async () => {
     // A shell variable that wasn't split: --as is real, but the argument it starts isn't an option.
     const joined = await vb(['read', 'dev', '--as x --scope acme'])
-    expect(joined).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Unknown option "--as x --scope acme" for vb read\.\n/) })
+    expect(joined).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Unknown option "--as x --scope acme" for board read\.\n/) })
     // Text that starts with - is one argument too, and the way out moves all of it after --.
     const dashed = await vb(['post', 'dev', '- check the deploy'])
-    expect(dashed).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Unknown option "- check the deploy" for vb post\./) })
-    expect(dashed.stderr).toContain("vb post dev -- '- check the deploy'")
+    expect(dashed).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(/^error: Unknown option "- check the deploy" for board post\./) })
+    expect(dashed.stderr).toContain("board post dev -- '- check the deploy'")
     // Text after -- isn't an option, even one that starts like the one the parser rejected.
-    expect(await vb(['read', 'dev', '--limt', '3', '--', '--limt x'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown option --limt for vb read\. Did you mean --limit\?\n/) })
+    expect(await vb(['read', 'dev', '--limt', '3', '--', '--limt x'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown option --limt for board read\. Did you mean --limit\?\n/) })
     const after = await vb(['post', 'dev', '--bogus', '--', '--bogus thing'])
-    expect(after.stderr).toMatch(/^error: Unknown option --bogus for vb post\.\n/)
-    expect(after.stderr).not.toContain("vb post dev --bogus -- '--bogus thing'")
+    expect(after.stderr).toMatch(/^error: Unknown option --bogus for board post\.\n/)
+    expect(after.stderr).not.toContain("board post dev --bogus -- '--bogus thing'")
   })
 
-  it('says `vb stuck` is gone', async () => {
-    expect(await vb(['stuck', 'retry', 'board#1'])).toMatchObject({ code: 2, stderr: 'error: `vb stuck` is gone.\n' })
+  it('says `board stuck` is gone', async () => {
+    expect(await vb(['stuck', 'retry', 'board#1'])).toMatchObject({ code: 2, stderr: 'error: `board stuck` is gone.\n' })
   })
 
   it('follows a channel until Ctrl-C, and exits 130 for it, as a cancel', async () => {

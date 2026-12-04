@@ -90,7 +90,7 @@ export type OidcTokensOptions = {
   /** Keys for the OIDC issuers grants name, by issuer URL, instead of their published JWKS. It trusts no issuer by itself. */
   oidc?: Readonly<Record<string, JWTVerifyGetKey>>
   /**
-   * A local board's own issuer (`vb serve`): its tokens' `sub` is a person on
+   * A local board's own issuer (`board serve`): its tokens' `sub` is a person on
    * this machine, `local:user:<sub>`, with full access. Its keys are never
    * fetched, so `jwks` is required.
    */
@@ -450,7 +450,7 @@ export type Resolved = { fixed: Access } | { facts: GrantFacts<StoredGrant> }
 
 /** A token no grant lets in, and the grant that would. */
 const notGranted = (who: string, grant: string) =>
-  new HttpError(403, 'forbidden', `this token can't use this board: no grant lets in ${who}`, { hint: `Grant it: vb grants create ${grant}` })
+  new HttpError(403, 'forbidden', `this token can't use this board: no grant lets in ${who}`, { hint: `Grant it: board grants create ${grant}` })
 
 /**
  * What principals may do, by the board's grants, as `grantAccess` decides: at each channel, the
@@ -500,7 +500,7 @@ export function createAuthority(options: {
     const grant = `--project ${project} --environment ${environment || '<ENVIRONMENT>'}`
     if (ownDeployment)
       throw new HttpError(403, 'forbidden', `this token can't use this board: it runs in ${here ?? 'no Vercel environment'}, and its ${environment || 'unnamed'} deployments need a grant`, {
-        hint: `Grant them: vb grants create ${grant}`,
+        hint: `Grant them: board grants create ${grant}`,
       })
     throw notGranted(`project ${project} in ${environment || 'no environment'}`, grant)
   }

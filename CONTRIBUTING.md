@@ -1,7 +1,7 @@
 # Contributing
 
 `@vercel/board` is one package, in `packages/board`: `board()`, its backends,
-and the CLI (`board`, alias `vb`). [SPEC.md](./SPEC.md) is the design; read it
+and the CLI (`board`). [SPEC.md](./SPEC.md) is the design; read it
 before changing behavior.
 
 ## Running the tests

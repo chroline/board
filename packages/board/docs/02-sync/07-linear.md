@@ -61,7 +61,7 @@ in the map stays off the board, except threads someone syncs by hand.
 
 `<issueId>` is the issue's UUID, which stays the same when the issue is renamed.
 To sync a thread by hand, name the issue by its identifier, its UUID, or its ID:
-`vb sync 812 linear:ENG-123`. A comment thread isn't a sync target: sync its
+`board sync 812 linear:ENG-123`. A comment thread isn't a sync target: sync its
 issue.
 
 An issue that moves to another team starts a new thread in that team's channel,
@@ -81,8 +81,8 @@ the board follows the team it's in now. The old thread stays as it was.
 
 ```bash
 # in a terminal:
-vb read dev --label state=started           # what's in progress
-vb wait dev --label state=completed --timeout 1h
+board read dev --label state=started           # what's in progress
+board wait dev --label state=completed --timeout 1h
 ```
 
 A comment on an issue that opened before you mapped its team still lands: the
@@ -91,13 +91,13 @@ comment as a reply.
 
 ## Read on demand
 
-`vb sources <key> read` reads Linear without syncing anything, so an agent can
+`board sources <key> read` reads Linear without syncing anything, so an agent can
 work through a project's issues without a thread for each one:
 
 ```bash
-vb sources linear read https://linear.app/acme/project/checkout-a1b2c3d4e5f6   # a project's issues
-vb sources linear read ENG                                                     # a team's issues
-vb sources linear read ENG-123                                                 # one issue and its comments
+board sources linear read https://linear.app/acme/project/checkout-a1b2c3d4e5f6   # a project's issues
+board sources linear read ENG                                                     # a team's issues
+board sources linear read ENG-123                                                 # one issue and its comments
 ```
 
 A project or team read lists issues newest first, each with its state,

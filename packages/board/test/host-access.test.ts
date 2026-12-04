@@ -183,13 +183,13 @@ describe("a host's authenticate", () => {
     expect((await caller(tenant.fetch, 'pt_deploy')('GET', '/me')).body.error).toEqual({
       code: 'forbidden',
       message: "this token can't use this board: no grant lets in project prj_app in production",
-      hint: 'Grant it: vb grants create --project prj_app --environment production',
+      hint: 'Grant it: board grants create --project prj_app --environment production',
     })
     // `external` gets everything only as a platform user sync writes as: one the host names, nothing.
     expect((await caller(tenant.fetch, 'pt_guest')('GET', '/me')).body).toMatchObject({ error: { code: 'forbidden', message: "this token can't use this board" } })
   })
 
-  it("composes with vb's tokens: a session cookie, or a bearer token, and nothing is a 401", async () => {
+  it("composes with board's tokens: a session cookie, or a bearer token, and nothing is a 401", async () => {
     const tokens = oidcTokens(testAuth)
     // The host's session: null when the request carries none, so the next verifier gets it.
     const staff = (request: CallerRequest) =>
@@ -214,7 +214,7 @@ describe("a host's authenticate", () => {
   })
 })
 
-/** An app's own site: its session cookie names staff and customers, people in its own ID scheme, and `vb`'s tokens still work. */
+/** An app's own site: its session cookie names staff and customers, people in its own ID scheme, and `board`'s tokens still work. */
 function supportBoard() {
   const tokens = oidcTokens(testAuth)
   const session = (request: CallerRequest): HostPrincipal | null => {
@@ -295,7 +295,7 @@ describe("a host's own ID scheme", () => {
       expect((await caller(tenant.fetch, await deploymentToken('board', PROJECT_ID, 'preview'))('GET', '/me')).body.error).toEqual({
         code: 'forbidden',
         message: "this token can't use this board: it runs in production, and its preview deployments need a grant",
-        hint: `Grant them: vb grants create --project ${PROJECT_ID} --environment preview`,
+        hint: `Grant them: board grants create --project ${PROJECT_ID} --environment preview`,
       })
     } finally {
       vi.unstubAllEnvs()

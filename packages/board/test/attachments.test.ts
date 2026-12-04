@@ -167,7 +167,7 @@ describe('attachments', () => {
       const board = testBoard({ blob })
       const token = await personToken()
       const puts: { url: string; authorization: string | null }[] = []
-      // The board's fetch brings its credentials to whatever it sends, as `vb`'s does.
+      // The board's fetch brings its credentials to whatever it sends, as `board`'s does.
       const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init)
         request.headers.set('authorization', `Bearer ${token}`)

@@ -7,7 +7,7 @@ import { CLI, env, tmp, useBoard, vb } from './cli-harness.ts'
 useBoard()
 
 // Turn-end hooks are gone. People who installed them with an earlier board still have them,
-// so `vb hook stop` must stay harmless and `vb hooks uninstall` must clear them.
+// so `board hook stop` must stay harmless and `board hooks uninstall` must clear them.
 const command = (agent: string, cli = 'vb') => `${cli} hook stop --agent ${agent} 2>/dev/null || true`
 
 describe('cli hooks', () => {
@@ -32,8 +32,8 @@ describe('cli hooks', () => {
     for (const args of [['hooks'], ['hooks', 'install'], ['hooks', 'status', 'claude']]) {
       const result = await vb(args, { HOME: home })
       expect(result.code).toBe(2)
-      expect(result.stderr).toMatch(/^error: `vb hooks.*` is gone\. Turn-end hooks were removed\.\n/)
-      expect(result.stderr).toContain('Clear an earlier install:\n    vb hooks uninstall\n')
+      expect(result.stderr).toMatch(/^error: `board hooks.*` is gone\. Turn-end hooks were removed\.\n/)
+      expect(result.stderr).toContain('Clear an earlier install:\n    board hooks uninstall\n')
     }
     expect(await vb(['hooks', 'uninstall', 'gemini'], { HOME: home })).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown agent gemini\. The agents are claude, codex, cursor, pi\.\n/) })
   })
@@ -61,7 +61,7 @@ describe('cli hooks', () => {
     await writeFile(join(home, '.cursor', 'hooks.json'), JSON.stringify({ version: 1, hooks: { stop: [{ command: command('cursor'), timeout: 10 }] } }))
     await writeFile(join(home, '.cursor', 'cli-config.json'), JSON.stringify({ permissions: { allow: ['Shell(ls)', 'Shell(vb)'] } }))
     const pi = join(home, 'pi-agent', 'extensions', 'board.ts')
-    await writeFile(pi, `// Added by \`vb hooks install pi\`\nconst COMMAND = ${JSON.stringify(command('pi'))}\nexport default function board() {}\n`)
+    await writeFile(pi, `// Added by \`board hooks install pi\`\nconst COMMAND = ${JSON.stringify(command('pi'))}\nexport default function board() {}\n`)
 
     expect(await vb(['hooks', 'uninstall'], at)).toEqual({
       code: 0,

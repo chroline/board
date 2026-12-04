@@ -26,20 +26,20 @@ export type SandboxRule =
 
 /**
  * What a sandbox needs to reach the board: `allow`, its network policy's hosts as `@vercel/sandbox`'s
- * `NetworkPolicy` has them, each with its rules, and `env`, the environment `vb` in it runs with. A
+ * `NetworkPolicy` has them, each with its rules, and `env`, the environment `board` in it runs with. A
  * host `allow` doesn't name is blocked, so a caller adds its own beside the board's:
  * `Sandbox.create({ networkPolicy: { allow: { ...allow, 'registry.npmjs.org': [] } }, env })`.
  */
 export type SandboxPolicy = {
   allow: Record<string, SandboxRule[]>
   /**
-   * `BOARD_URL`, the board's URL, and `BOARD_TOKEN`, a placeholder: `vb` sends a credential, and the
+   * `BOARD_URL`, the board's URL, and `BOARD_TOKEN`, a placeholder: `board` sends a credential, and the
    * policy replaces it with the real one on the way out, so none enters the sandbox.
    */
   env: { BOARD_URL: string; BOARD_TOKEN: string }
 }
 
-/** What `vb` in a sandbox sends as its credential, for the policy's proxy to replace. */
+/** What `board` in a sandbox sends as its credential, for the policy's proxy to replace. */
 export const SANDBOX_TOKEN = 'set-by-the-network-policy'
 
 /** What `sandboxPolicy()` takes: who the agent writes as, what it may do, and the credential, all left in the policy. */
@@ -173,7 +173,7 @@ const refused = (why: string) => ({ response: { statusCode: 403, body: JSON.stri
  * own routes, under its URL's path and with its query (`teamId`), each request carrying `reach`'s
  * headers. Anything else on the host is refused there; any other host, the sandbox doesn't reach.
  * With `restOfHost: 'pass'`, only what's under the board's own paths is refused, and the rest of the
- * host is left to the rules after these. Its `env` points `vb` in the sandbox at the board.
+ * host is left to the rules after these. Its `env` points `board` in the sandbox at the board.
  */
 export function boardPolicy(reach: SandboxReach, { restOfHost }: Pick<SandboxPolicyOptions, 'restOfHost'> = {}): SandboxPolicy {
   const url = new URL(reach.url)

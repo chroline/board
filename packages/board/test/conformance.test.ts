@@ -23,14 +23,14 @@ async function grantingV0(environment = 'production', can: GrantInput['can'] = {
   return board
 }
 
-/** A handle on the board behind `fetch`, as `vb conformance` checks it. */
+/** A handle on the board behind `fetch`, as `board conformance` checks it. */
 const clientOf = async (fetch: Fetch) => clientAs(fetch, () => personToken())
 
 /** A handle on the board behind `fetch`, with the token `token` gives. */
 const clientAs = async (fetch: Fetch, token: () => Promise<string>) =>
   board({ backend: http(BOARD_URL, { fetch: bearer((input, init) => fetch(new Request(input, init)), token) }) }).as(null)
 
-/** The same handle as `token` gives, narrowed with `x-board-can`, as `vb conformance` opens one. */
+/** The same handle as `token` gives, narrowed with `x-board-can`, as `board conformance` opens one. */
 const withCan =
   (fetch: Fetch, token: () => Promise<string> = () => personToken()) =>
   (can: string) =>
@@ -44,7 +44,7 @@ const withCan =
       }),
     }).as(null)
 
-/** The same handle as `token` gives, with `headers` on every request, as `vb conformance` opens one. */
+/** The same handle as `token` gives, with `headers` on every request, as `board conformance` opens one. */
 const withHeaders =
   (fetch: Fetch, token: () => Promise<string> = () => personToken()) =>
   (headers: Record<string, string>) =>

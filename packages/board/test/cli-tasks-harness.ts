@@ -6,7 +6,7 @@ import type { BoardEventView, MessageView } from '../src/api/routes.ts'
 import { deploymentToken, personToken } from './harness.ts'
 import { CLI, env, tmp, url, vb } from './cli-harness.ts'
 
-// What the cli-tasks*.test.ts files share: `vb tasks` against the calling file's board, the people
+// What the cli-tasks*.test.ts files share: `board tasks` against the calling file's board, the people
 // and profiles that work its tasks, and the claims the CLI keeps between commands.
 
 export type Env = NodeJS.ProcessEnv
@@ -14,7 +14,7 @@ export type Env = NodeJS.ProcessEnv
 /** A command that must work: what it printed. */
 export async function ok(args: string[], extra: Env = {}, stdin?: string): Promise<string> {
   const ran = await vb(args, extra, stdin)
-  expect(ran, `vb ${args.join(' ')}\n${ran.stderr}`).toMatchObject({ code: 0, stderr: '' })
+  expect(ran, `board ${args.join(' ')}\n${ran.stderr}`).toMatchObject({ code: 0, stderr: '' })
   return ran.stdout
 }
 
@@ -48,7 +48,7 @@ export const claims = async () =>
   Promise.all((await claimFiles()).map(async (name) => ({ name, ...(JSON.parse(await readFile(join(claimsDir(), name), 'utf8')) as { board: string; task: string; profile: string | null; epoch: number; token: string; until: string }) })))
 export const claimOn = async (id: string) => (await claims()).filter((claim) => claim.task === id)
 
-/** A `vb` that runs until it's done or stopped, with what it has printed so far. */
+/** A `board` that runs until it's done or stopped, with what it has printed so far. */
 export function start(args: string[], extra: Env = {}) {
   const child = spawn(process.execPath, [CLI, ...args], { env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] })
   const printed = { stdout: '', stderr: '' }

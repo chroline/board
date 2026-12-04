@@ -50,7 +50,7 @@ describe('which live messages mention you', () => {
   })
 
   it("doesn't count a mention in code", () => {
-    expect(mentioned(posted(1, 'run `vb read --mentions @julian`'), posted(2, `\`\`\`\n@[${ME.actor}]\n\`\`\``))).toEqual([])
+    expect(mentioned(posted(1, 'run `board read --mentions @julian`'), posted(2, `\`\`\`\n@[${ME.actor}]\n\`\`\``))).toEqual([])
   })
 
   it("doesn't count your own posts, by your actor, and counts your agents'", () => {

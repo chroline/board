@@ -112,7 +112,7 @@ type ByName = {
   /**
    * With `name`: whether to make that board when the team has none by that name, whoever calls (a
    * deployment, or a person: `next dev` with a login, a script). It does by default; `ensure: false`
-   * only finds one, and a name the team has none for fails with 404 `no_board`. `vb` passes false
+   * only finds one, and a name the team has none for fails with 404 `no_board`. `board` passes false
    * unless `--ensure` is given, so a typo at a terminal makes no board.
    */
   ensure?: boolean
@@ -122,7 +122,7 @@ type ByName = {
 /** A team's board by its ID, on Vercel's: one that keeps its ID whatever it's named. */
 type ById = {
   /**
-   * Which of the team's boards this is, by its ID (`brd_…`), as `vb list` shows
+   * Which of the team's boards this is, by its ID (`brd_…`), as `board list` shows
    * it: in place of `name`, never with it. Each request names the board by it, so a rename leaves
    * it. Only on Vercel's board, the one board() picks without a `backend`: with `BOARD_URL` set, the
    * board is the one at that URL, whatever the ID.
@@ -151,7 +151,7 @@ type DefaultOptions = {
   /**
    * How requests reach Vercel's API, with credentials it takes: a token for the team. In Node it
    * defaults to the deployment's OIDC token, `BOARD_TOKEN`, a GitHub Actions job's OIDC token, or your Vercel login,
-   * never `VERCEL_TOKEN`; elsewhere, a browser say, pass one. A board at `BOARD_URL` gets the credentials `vb` sends it instead.
+   * never `VERCEL_TOKEN`; elsewhere, a browser say, pass one. A board at `BOARD_URL` gets the credentials `board` sends it instead.
    */
   fetch?: typeof fetch
 }
@@ -189,7 +189,7 @@ export type BoardContext = {
 
 const hostChecked = new WeakSet<BoardOptions>()
 
-/** `options`, for a board behind a server that lets a request name only hosts it allows, as `vb serve` does. */
+/** `options`, for a board behind a server that lets a request name only hosts it allows, as `board serve` does. */
 export function hostCheckedBy<T extends BoardOptions>(options: T): T {
   hostChecked.add(options)
   return options
@@ -288,7 +288,7 @@ export function createBoard(options: BoardOptions, runtime: Runtime): Board {
   if (options.id !== undefined) {
     if (options.name !== undefined) throw new Error('board: id and name each pick the board: pass one of them')
     if (options.backend) throw new Error("board: id picks one of a team's boards on Vercel's, and a backend you pass says which board it is: leave id out")
-    if (!BOARD_ID.test(options.id)) throw new Error(`board: ${JSON.stringify(options.id)} isn't a board's ID: one starts with brd_, as vb list shows it`)
+    if (!BOARD_ID.test(options.id)) throw new Error(`board: ${JSON.stringify(options.id)} isn't a board's ID: one starts with brd_, as board list shows it`)
   }
   if (options.ensure && options.name === undefined) throw new Error('board: ensure makes the board `name` names: pass name too')
   const backend = options.backend ?? runtime.backend(options.fetch, options.id ?? null)

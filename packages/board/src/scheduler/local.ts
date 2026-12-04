@@ -12,7 +12,7 @@ const MAX_DELAY = 2 ** 31 - 1
 /**
  * A scheduler in this process, `local()`'s: each task runs at its time on a timer, so retries,
  * leases, wake-ups, and scheduled messages work with nothing else running. Its timers live in the
- * process, and a restart drops the pending ones, so it's for development, `vb serve`, tests, and
+ * process, and a restart drops the pending ones, so it's for development, `board serve`, tests, and
  * long-running servers, never serverless functions, which stop between requests.
  */
 /** The local scheduler, which `stop()` stops: its timers cleared, nothing pending. */

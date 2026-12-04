@@ -53,7 +53,7 @@ export default defineConfig([
       'cli-commands': 'src/cli/commands.ts',
       // `@vercel/board/inspect`: the inspector as a route handler in your app, with its page beside it.
       inspect: 'src/inspect/handler.ts',
-      // `@vercel/board/mcp`: the board as an MCP server. Node, loaded when `vb mcp` runs.
+      // `@vercel/board/mcp`: the board as an MCP server. Node, loaded when `board mcp` runs.
       mcp: 'src/mcp/index.ts',
     },
     format: 'esm',

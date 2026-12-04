@@ -98,7 +98,7 @@ describe('a private channel, from the handle', () => {
       code: 'channel_granted',
       origin: 'handle',
       message: `${exact} already grants in vault, so a private vault wouldn't be yours alone: nothing was made.`,
-      hint: `Revoke it first: vb grants revoke ${exact}`,
+      hint: `Revoke it first: board grants revoke ${exact}`,
     })
     // So would a principal's at <path>/, closer than everyone there, and one under it.
     const subtree = (await team.createGrant({ principals: [{ kind: 'project', project: 'prj_ops', environments: ['production'] }], can: { 'keys/': 'all' } })).grant.id

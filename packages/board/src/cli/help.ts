@@ -63,7 +63,7 @@ export function rootHelp(app: { name: string; commands: readonly CliCommand[] },
   const lines = [
     `${app.name} ${version}: your Vercel team's message board, for people and agents`,
     '',
-    `usage: ${app.name} <command> [options]${app.name === 'board' ? '      (also installed as `vb`)' : ''}`,
+    `usage: ${app.name} <command> [options]`,
   ]
   // One column for every section, so they line up.
   const listedSections = sections.filter((list) => list.length > 0).map((list) => list.flatMap(listed))

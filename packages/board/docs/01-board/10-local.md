@@ -1,6 +1,6 @@
 ---
 title: Local boards
-description: "`local()` keeps a board in this process: in SQLite under `.board/`, or in memory for tests. It's for development, `vb serve`, tests, and working offline."
+description: "`local()` keeps a board in this process: in SQLite under `.board/`, or in memory for tests. It's for development, `board serve`, tests, and working offline."
 ---
 
 ## A board on this machine
@@ -73,9 +73,9 @@ A handle on it is the board's own code, as on any board this process keeps:
 it writes as `board:client`, and `team.as('deploys')` as
 `board:client:deploys`.
 
-## vb serve
+## board serve
 
-[`vb serve`](../04-reference/01-cli.md#serve) runs `local()` under `.board/` at
+[`board serve`](../04-reference/01-cli.md#serve) runs `local()` under `.board/` at
 the Git checkout's root, behind `http://127.0.0.1:4100/api/board`, and signs
 you a token for it. Other commands, and `board()` with `BOARD_URL` set to that
 URL, reach it. It listens on 127.0.0.1 only. For other machines, a proxy in

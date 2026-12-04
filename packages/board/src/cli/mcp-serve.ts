@@ -1,4 +1,4 @@
-// `vb mcp`: the board as an MCP server, on stdio or on 127.0.0.1. Loaded only when it runs.
+// `board mcp`: the board as an MCP server, on stdio or on 127.0.0.1. Loaded only when it runs.
 import { timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { toNodeHandler } from '@modelcontextprotocol/node'

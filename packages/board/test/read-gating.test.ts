@@ -64,7 +64,7 @@ describe('a write-only source', () => {
     expect((await front('GET', '/channels')).body.channels).toEqual([])
     expect((await front('GET', '/events?after=0')).body.events).toEqual([])
     expect((await front('GET', `/messages/${id}`)).status).toBe(404)
-    // Its own actor, so `vb whoami` and the inspector still know who it is.
+    // Its own actor, so `board whoami` and the inspector still know who it is.
     expect((await front('GET', '/actors')).body.actors.map((a: { id: string }) => a.id)).toEqual(['vercel:project:prj_marketing:production'])
     expect((await front('GET', '/me')).body).toMatchObject({ principal: 'vercel:project:prj_marketing:production', can: { 'feedback/': ['post'] } })
   })

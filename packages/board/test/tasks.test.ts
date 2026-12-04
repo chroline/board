@@ -1590,7 +1590,7 @@ describe('task events', () => {
     await claim(bo, second.id)
     await claim(bo, other.id)
     await bo('POST', '/messages', { re: second.id, text: 'on it' })
-    // `vb tail work --label board.task=ready`: the first leaves ready, the second enters it and leaves it.
+    // `board tail work --label board.task=ready`: the first leaves ready, the second enters it and leaves it.
     const ready = await events(ada, cursor, '&channel=work&label=board.task=ready')
     expect(ready.map((event) => [event.type, event.message?.id])).toEqual([['task.claimed', first.id], ['task.ready', second.id], ['task.claimed', second.id]])
     const claimed = await events(ada, cursor, '&label=board.task=claimed')

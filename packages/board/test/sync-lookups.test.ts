@@ -169,7 +169,7 @@ describe('a GitHub review comment, by its own link', () => {
     expect((await ada('GET', linked('https://github.com/acme/www/pull/12#discussion_r999'))).status).toBe(404)
   })
 
-  it("finds the board's own reply in a review thread by the link vb sync gives it", async () => {
+  it("finds the board's own reply in a review thread by the link board sync gives it", async () => {
     const g = fakePlatform('github')
     // GitHub names a comment by its number.
     const post = g.adapter.postMessage.bind(g.adapter)
@@ -212,7 +212,7 @@ describe('a GitHub review comment, by its own link', () => {
   })
 })
 
-describe('vb sync <id>', () => {
+describe('board sync <id>', () => {
   it('prints a row a target: its key, where, and the link or why it didn’t reach it', () => {
     expect(
       formatSynced([

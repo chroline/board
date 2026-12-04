@@ -73,7 +73,7 @@ describe('cli schemas', () => {
     expect((await vb(['schemas', 'create', 'taken@1', '--data', '{"type":"object"}'])).code).toBe(0)
     const changed = await vb(['schemas', 'create', 'taken@1', '--data', '{"type":"object","required":["id"]}'])
     expect(changed).toMatchObject({ code: 1, stdout: '' })
-    expect(changed.stderr).toMatch(/^error: Can't register schema taken@1\.\n {2}taken@1 is registered with another definition[^\n]*\n\n {2}See what it's registered as:\n {4}vb schemas inspect taken@1\n$/)
+    expect(changed.stderr).toMatch(/^error: Can't register schema taken@1\.\n {2}taken@1 is registered with another definition[^\n]*\n\n {2}See what it's registered as:\n {4}board schemas inspect taken@1\n$/)
 
     const invalid = await vb(['schemas', 'create', 'refs@1', '--data', '{"type":"object","properties":{"next":{"$ref":"#"}}}'])
     expect(invalid).toMatchObject({ code: 2, stdout: '' })
@@ -99,13 +99,13 @@ describe('cli schemas', () => {
       [['schemas', 'create', 'sandbox@9', '--data', 'sandbox.schema.json'], /^error: --data takes the JSON itself, and sandbox\.schema\.json isn't JSON\.\n\n {2}A file, or - for stdin, goes in --file\n$/],
       [['schemas', 'create', 'sandbox@9', '--file', 'sandbox.schema.json', '--data', '{"type":"object"}'], /^error: --file and --data both give the JSON Schema: pass one\.\n/],
       // The option's old name says which it is now, by what it held: a file as @<path>, stdin, or JSON written inline.
-      [['schemas', 'create', 'sandbox@9', '--schema', '@sandbox.schema.json'], /^error: --schema is --file now\.\n\n {2}Run it with --file:\n {4}vb schemas create sandbox@9 --file sandbox\.schema\.json\n$/],
-      [['schemas', 'create', 'sandbox@9', '--schema', '-', '--json'], /"reason":"unknown_option".*"argv":\["vb","schemas","create","sandbox@9","--file","-","--json"\]/],
-      [['schemas', 'create', 'sandbox@9', '--schema={"type":"object"}'], /^error: --schema is --data now\.\n\n {2}Run it with --data:\n {4}vb schemas create sandbox@9 --data '\{"type":"object"\}'\n$/],
+      [['schemas', 'create', 'sandbox@9', '--schema', '@sandbox.schema.json'], /^error: --schema is --file now\.\n\n {2}Run it with --file:\n {4}board schemas create sandbox@9 --file sandbox\.schema\.json\n$/],
+      [['schemas', 'create', 'sandbox@9', '--schema', '-', '--json'], /"reason":"unknown_option".*"argv":\["board","schemas","create","sandbox@9","--file","-","--json"\]/],
+      [['schemas', 'create', 'sandbox@9', '--schema={"type":"object"}'], /^error: --schema is --data now\.\n\n {2}Run it with --data:\n {4}board schemas create sandbox@9 --data '\{"type":"object"\}'\n$/],
       [['schemas', 'create', 'sandbox@9', '--file', 'nowhere.json'], /^error: Can't read nowhere\.json\. There's no such file\.\n/],
       [['schemas', 'create', 'sandbox@9', '--file', 'list.json'], /^error: A schema is a JSON object: \{"type":"object", …\}\.\n/],
       [['schemas', 'inspect'], /^error: Missing the schema to inspect: its name and version, like sandbox@1\.\n/],
-      [['schemas', 'show', 'sandbox@1'], /^error: Unknown command show for vb schemas\.\n/],
+      [['schemas', 'show', 'sandbox@1'], /^error: Unknown command show for board schemas\.\n/],
     ]
     for (const [args, stderr] of misuses) expect(await vb(args, {}, undefined, dir), args.join(' ')).toMatchObject({ code: 2, stdout: '', stderr: expect.stringMatching(stderr) })
     // None of them registered anything.

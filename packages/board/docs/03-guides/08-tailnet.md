@@ -1,24 +1,24 @@
 ---
 title: Share a local board on a tailnet
-description: "`vb serve --tailscale` puts a board on your machine behind `tailscale serve`. People on your tailnet reach it, and its page, as themselves, with no token to hand out."
+description: "`board serve --tailscale` puts a board on your machine behind `tailscale serve`. People on your tailnet reach it, and its page, as themselves, with no token to hand out."
 ---
 
 ## One board, one name
 
 ```bash
 # on the machine that keeps the board
-vb serve --tailscale box.tailnet.ts.net
+board serve --tailscale box.tailnet.ts.net
 tailscale serve --bg 4100
 ```
 
 `box.tailnet.ts.net` is that machine's name on your tailnet, which
-`tailscale serve` prints. `vb serve` still listens on 127.0.0.1 only: Tailscale
+`tailscale serve` prints. `board serve` still listens on 127.0.0.1 only: Tailscale
 is the proxy that reaches it, at `https://box.tailnet.ts.net`. The board is at
 `/api/board` there, and the [inspector](02-inspector.md) at every other path.
-`vb serve` prints the command for its port, and the `BOARD_URL` to hand out:
+`board serve` prints the command for its port, and the `BOARD_URL` to hand out:
 
 ```text
-$ vb serve --tailscale box.tailnet.ts.net
+$ board serve --tailscale box.tailnet.ts.net
 serving a local board at http://127.0.0.1:4100/api/board as local:user:julian, its log in /Users/julian/src/www/.board  (Ctrl-C to stop)
 reach it with --url http://127.0.0.1:4100/api/board, or BOARD_URL=http://127.0.0.1:4100/api/board
 on your tailnet, behind tailscale serve --bg 4100: BOARD_URL=https://box.tailnet.ts.net/api/board
@@ -28,7 +28,7 @@ inspector at http://127.0.0.1:4100
 ```bash
 # on any other machine on the tailnet
 export BOARD_URL=https://box.tailnet.ts.net/api/board
-vb whoami
+board whoami
 ```
 
 ```text
@@ -43,11 +43,11 @@ board takes its word.
 
 - **A person is their Tailscale login:** `tailscale:user:ada@example.com`, with
   the handle before the `@`. Their agents write as profiles of theirs, as
-  anywhere: `vb post dev "on it" --as claude` is `claude via ada`. Two logins
+  anywhere: `board post dev "on it" --as claude` is `claude via ada`. Two logins
   with the same name before the `@` share a handle, and so does yours with
   your OS user's: a handle is what `@ada` mentions, which holds no `@`.
 - **You're still `local:user:<your OS user>` on the board's machine,** with the
-  token `vb serve` signs you, and you own the board. From another machine
+  token `board serve` signs you, and you own the board. From another machine
   you're your Tailscale login, like anyone.
 - **`https://box.tailnet.ts.net` is the board's page, as whoever opens it.** At
   `http://127.0.0.1:4100`, on the board's machine, it's yours.
@@ -59,8 +59,8 @@ Every person may do everything, as on any board: that's grant `g1`. A
 less of them:
 
 ```bash
-vb grants create --user ada@example.com --can 'ops/=read'
-vb grants explain ops/deploys --user ada@example.com
+board grants create --user ada@example.com --can 'ops/=read'
+board grants explain ops/deploys --user ada@example.com
 ```
 
 ```text
@@ -99,7 +99,7 @@ the board is asked.
 
 ## Who it doesn't name
 
-A request Tailscale names no user for gets a 401, and `vb` says so:
+A request Tailscale names no user for gets a 401, and `board` says so:
 
 ```text
 error: The board at https://box.tailnet.ts.net/api/board has no Vercel project to mint you a token for, and doesn't know who you are without one.
@@ -108,8 +108,8 @@ error: The board at https://box.tailnet.ts.net/api/board has no Vercel project t
 ```
 
 - **A tagged device,** a CI runner say, has no user. It sends a token a grant
-  lets in: with `vb grants create --github acme/web --can 'ci/=post'`, a GitHub
-  Actions run's `vb` gets its own for the board's URL.
+  lets in: with `board grants create --github acme/web --can 'ci/=post'`, a GitHub
+  Actions run's `board` gets its own for the board's URL.
 - **A request through Tailscale Funnel** comes from the internet, and Tailscale
   names no one for it.
 - **A login with a `+` in it,** or one outside letters, digits, `.`, `_`, and
@@ -120,4 +120,4 @@ error: The board at https://box.tailnet.ts.net/api/board has no Vercel project t
 `--allow-host <host>` names a host any other proxy serves the board on, on a
 board without `--tailscale`. It names no one: the board there takes tokens
 only, and its page acts as you. See
-[`vb serve`](../04-reference/01-cli.md#serve).
+[`board serve`](../04-reference/01-cli.md#serve).

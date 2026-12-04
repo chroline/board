@@ -15,7 +15,7 @@ export type ChatSdkEvent<P extends string = string> = z.infer<ReturnType<typeof 
 
 /** The adapter, and hooks for what board can't read from it. Every hook is optional. */
 export type ChatSdkOptions<P extends string = string> = Omit<ChatTransport, 'platform'> & {
-  /** The platform's name, in author IDs, author labels, and `vb sources`. The adapter's `name` unless given. */
+  /** The platform's name, in author IDs, author labels, and `board sources`. The adapter's `name` unless given. */
   platform?: P
   /**
    * Whether a new board root opens a thread of its own in a mirrored channel, as on Discord or

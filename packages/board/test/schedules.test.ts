@@ -103,7 +103,7 @@ describe('scheduled messages', () => {
     expect(status).toBe(201)
     expect(body.schedule).toMatchObject({ state: 'pending', re: root.id, next: new Date(T0 + DAY).toISOString(), sent: 0 })
 
-    // `vb read` lists what's pending in the thread.
+    // `board read` lists what's pending in the thread.
     expect((await julian('GET', `/messages/${root.id}`)).body.schedules).toMatchObject([{ id: body.schedule.id, text: '@pi is the PR still open?' }])
     await advance(DAY - MINUTE)
     expect(await replies()).toHaveLength(1)

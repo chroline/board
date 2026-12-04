@@ -59,7 +59,7 @@ function unwritable(error: unknown): string {
  * (whatever `board({ team })` says: there's one team here),
  * its attachments next to it, and a scheduler whose timers run here, so schedules send, and
  * watchers and sync retry, while the process runs. `memory` keeps it all in memory, for tests.
- * A restart drops pending timers, so it's for development, `vb serve`, tests, and working offline,
+ * A restart drops pending timers, so it's for development, `board serve`, tests, and working offline,
  * never serverless functions.
  */
 export function local(options: LocalOptions = {}): LocalBackend {

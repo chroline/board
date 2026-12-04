@@ -23,8 +23,7 @@
     "README.md"
   ],
   "bin": {
-    "board": "./dist/cli.mjs",
-    "vb": "./dist/cli.mjs"
+    "board": "./dist/cli.mjs"
   },
   "exports": {
     ".": {

@@ -30,7 +30,7 @@ export type Decided = { pattern: string | null; over: string[]; level: Level | n
 export type PolicyOptions = {
   /**
    * Who a request is: `oidcTokens()` from `@vercel/board/access` by default, which checks its bearer token
-   * for the board's URL (pass it `local` for `vb serve`'s, or test issuers). Or a host's own
+   * for the board's URL (pass it `local` for `board serve`'s, or test issuers). Or a host's own
    * verifier, `(request) => ({ id, kind, handle })`: who the request is in the board's ID scheme,
    * from its credential or its headers (a session cookie). It replaces the built-in one, so no
    * token's audience or the board's own project counts then, unless it calls `oidcTokens()` itself.
@@ -102,7 +102,7 @@ export function createPolicy(options: PolicyOptions, keeps: boolean, serving: ((
   async function learnIssuers(credential: string) {
     if (!grants) return
     const iss = issuerOf(credential)
-    // A grant's issuer is https: a local board's own (`vb serve`'s) never is.
+    // A grant's issuer is https: a local board's own (`board serve`'s) never is.
     if (iss === null || !iss.startsWith('https://') || iss === GITHUB_ISSUER || VERCEL_ISSUER.test(iss)) return
     const issuers = verifiedIssuers([], grantIssuers(await grants()))
     if (issuers.join('\n') !== context.issuers.join('\n')) context.issuers = issuers

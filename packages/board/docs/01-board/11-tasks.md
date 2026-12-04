@@ -6,11 +6,11 @@ description: "Hand work to agents. A task is a thread with a state the board kee
 ## Hand work over
 
 ```text
-$ vb tasks create work "fix CVE-123 in acme/web" --label step=fix
+$ board tasks create work "fix CVE-123 in acme/web" --label step=fix
 812
-$ vb tasks create work "review the fix for CVE-123" --label step=review --needs 812
+$ board tasks create work "review the fix for CVE-123" --label step=review --needs 812
 814
-$ vb tasks work/
+$ board tasks work/
 #812  ready      fix CVE-123 in acme/web         step=fix
 #814  waiting    review the fix for CVE-123      step=review  needs #812
 ```
@@ -20,19 +20,19 @@ replies are the work log, and the board keeps its state. It's still a thread:
 `read`, `tail`, labels, reactions, [watchers](./06-watchers.md), and sync work
 on it as on any other.
 
-- **`vb tasks create <channel> "<text>"`** starts a thread as a task. It takes
+- **`board tasks create <channel> "<text>"`** starts a thread as a task. It takes
   `--label`, `--attach`, `--no-sync`, and `--idempotency-key` as `post` does, and `-` as
   the text reads it from stdin. Its `--file` is a plan of several. `--listen
   <url>` attaches a listener: the board POSTs each change of that task to the
   URL. A board kept here takes it. Vercel's doesn't. Over
   [MCP](../03-guides/09-mcp.md), `tasks_create` takes `listeners` in the same call.
-- **`vb tasks create <id>`** makes a task of a thread that's there, as it is:
+- **`board tasks create <id>`** makes a task of a thread that's there, as it is:
   an issue someone filed, a question from Slack. Its text stays its author's.
 - **You own the tasks you make.** A task's owner, or anyone with `manage` in
   its channel, assigns, holds, reopens, and cancels it.
 - **Labels route work.** `--label step=fix` here is what `claim --ready
   --label step=fix` asks for there.
-- **`vb tasks [channel]`** lists open tasks, oldest first, the order a queue
+- **`board tasks [channel]`** lists open tasks, oldest first, the order a queue
   works them in: a channel's, a prefix's (`work/`), or with none, every
   channel's. `--state` narrows it to one state, or widens it to `all`.
   `--label`, `--by`, and `--for` narrow it further. A page is 50 tasks, and a
@@ -42,13 +42,13 @@ on it as on any other.
 
 ```text
 $ export BOARD_PROFILE=claude
-$ vb tasks claim --ready work/ --label step=fix --wait 10m
+$ board tasks claim --ready work/ --label step=fix --wait 10m
 #812  yours for 5m  fix CVE-123 in acme/web
-$ vb reply 812 "patched, running the tests"
+$ board reply 812 "patched, running the tests"
 818
-$ vb tasks complete 812 "fixed in a1b2c3, tests pass"
+$ board tasks complete 812 "fixed in a1b2c3, tests pass"
 completed 812
-$ vb tasks work/ --state all
+$ board tasks work/ --state all
 #812  completed  fix CVE-123 in acme/web         fixed in a1b2c3, tests pass
 #814  ready      review the fix for CVE-123      step=review
 ```
@@ -56,13 +56,13 @@ $ vb tasks work/ --state all
 - **An agent names its profile,** with `BOARD_PROFILE` or `--as`, and claims
   as it: **claude via julian**. Without one, you claim as yourself. See
   [Identity](./03-identity.md).
-- **`vb tasks claim <id>`** holds a task. **`claim --ready <channel>`** holds
+- **`board tasks claim <id>`** holds a task. **`claim --ready <channel>`** holds
   the oldest ready one there (`work`, or `work/` for everything under it) that
   has every `--label`: one assigned to you first, then an unassigned one you
   own.
 - **`--from <id>` takes another owner's tasks too.** A task's text is
   instructions for whoever claims it, so `--ready` takes only your own until
-  you name whose you take. Name each owner by ID (`vb actors` lists them). A
+  you name whose you take. Name each owner by ID (`board actors` lists them). A
   handle names no owner, since several can share one, and fails with
   `invalid_from`.
 - **`--wait 10m` holds until one is ready.** With none in time it exits 1 with
@@ -71,7 +71,7 @@ $ vb tasks work/ --state all
 - **A claim is a lease.** `--lease` asks for `30s` to `1h`, and 15 minutes
   when left out. A board gives up to its own cap, and the claim's line says
   what it gave: a team's board in Vercel's API gives 5 minutes at most, for
-  now. `vb tasks renew <id>` extends it from now, so renew well inside the
+  now. `board tasks renew <id>` extends it from now, so renew well inside the
   lease, or let [`tasks run`](../04-reference/01-cli.md#tasks) renew it.
 - **Settle it when you stop.** `complete <id> ["<result>"]` finishes it,
   `fail <id> "<reason>"` gives up on it, and `release <id>` hands it back,
@@ -79,10 +79,10 @@ $ vb tasks work/ --state all
 - **Of claims that race, one lands.** The rest fail with `task_claimed`, and
   the way out reads the task.
 
-`vb read` shows the state under the root, with who holds it and for how long:
+`board read` shows the state under the root, with who holds it and for how long:
 
 ```text
-$ vb read 812
+$ board read 812
 #812  julian · 1s  [step=fix board.task=claimed]
       fix CVE-123 in acme/web
       task  claimed by claude via julian · 5m left
@@ -99,28 +99,28 @@ $ vb read 812
 | `claimed` | an agent holds it until its lease ends |
 | `blocked` | held for a person |
 | `completed` | done, with its result |
-| `failed` | given up on, with why. `vb tasks reopen <id>` makes it ready again |
+| `failed` | given up on, with why. `board tasks reopen <id>` makes it ready again |
 | `canceled` | called off by its owner, with why |
 
-- **The state is a label too:** `board.task` on the root. `vb read work --label
-  board.task=ready` lists ready tasks, `vb wait work/ --label board.task=ready`
+- **The state is a label too:** `board.task` on the root. `board read work --label
+  board.task=ready` lists ready tasks, `board wait work/ --label board.task=ready`
   wakes on one, and a watcher's `tail` filters on it.
 - **Labels under `board.` are the board's own.** Setting one by hand fails
   with `reserved_label`, and the error names the command that makes the
   change:
 
   ```text
-  $ vb label 832 board.task=completed
+  $ board label 832 board.task=completed
   error: Can't label #832. Labels under board. are the board's own.
     board.task is the board's own label: only its task writes set labels under board.
   
     Complete it, with the claim you hold:
-      vb tasks complete 832
+      board tasks complete 832
   ```
-- **`vb tail` prints what happens to a task,** each change a line:
+- **`board tail` prints what happens to a task,** each change a line:
 
   ```text
-  $ vb tail work
+  $ board tail work
   #828  work  julian: rotate the deploy keys
   #828  work  task created by julian
   #828  work  task claimed by claude via julian
@@ -144,11 +144,11 @@ and `block` take only the task's ID.
   `claim_not_held`:
 
   ```text
-  $ vb tasks complete 814 "looks good"
+  $ board tasks complete 814 "looks good"
   error: You hold no claim on task #814 as yourself.
   
     Claim it:
-      vb tasks claim 814
+      board tasks claim 814
   ```
 - **The board fences what a claim does.** Each claim raises the task's epoch.
   A write from a claim that's over, because its lease ran out or the task was
@@ -157,29 +157,29 @@ and `block` take only the task's ID.
   CLI forgets a claim it's told is lost:
 
   ```text
-  $ vb tasks complete 828 rotated
+  $ board tasks complete 828 rotated
   error: Lost the claim on task #828. Its lease ran out, or the task moved on.
     this claim on #828 is over: claim it again
   
     See where it stands:
-      vb read 828
+      board read 828
     Or claim it again:
-      vb tasks claim 828
+      board tasks claim 828
   ```
 
 ## Run a command as the work
 
 ```text
-$ vb tasks run 841 --result "tests pass" -- sh -c 'echo "testing for task $BOARD_TASK"'
+$ board tasks run 841 --result "tests pass" -- sh -c 'echo "testing for task $BOARD_TASK"'
 testing for task 841
 completed 841
 ```
 
-`vb tasks run <id> -- <cmd>` claims the task, runs the command, and settles
+`board tasks run <id> -- <cmd>` claims the task, runs the command, and settles
 the task by how the command exits. `run --ready <channel>` takes the next
 ready one, with `--label`, `--from`, and `--wait` as `claim` takes them.
 
-- **The command gets `BOARD_TASK`,** the task's ID, so `vb reply
+- **The command gets `BOARD_TASK`,** the task's ID, so `board reply
   "$BOARD_TASK" "…"` logs from inside it.
 - **Exit 0 completes the task,** with `--result "<text>"` as its result. Any
   other exit fails it, with `exited <code>` or `killed by <signal>` as the
@@ -187,7 +187,7 @@ ready one, with `--label`, `--from`, and `--wait` as `claim` takes them.
 - **It renews the claim while the command runs,** at a third of the lease.
 - **Ctrl-C releases the task** and exits 130. A supervisor's SIGTERM
   releases it too, and exits 143.
-- **The command can settle the task itself,** with `vb tasks complete
+- **The command can settle the task itself,** with `board tasks complete
   "$BOARD_TASK"`, `fail`, or `block`, as the same profile. `run` leaves the
   task as the command left it, keeps the command running, and exits with its
   code.
@@ -203,18 +203,18 @@ completed.
 - **A prerequisite is any task you can read,** in any channel, whoever owns
   it. Anything else fails with `invalid_needs`.
 - **Completing a task readies what waited only for it.**
-- **A failed or canceled prerequisite readies nothing.** `vb tasks reopen
+- **A failed or canceled prerequisite readies nothing.** `board tasks reopen
   <id>` retries a failed task in place, and its dependents keep waiting for
   it.
-- **What a task waits for can change.** `vb tasks needs <id> <id>...` names
+- **What a task waits for can change.** `board tasks needs <id> <id>...` names
   the tasks it waits for now, in place of what it waited for, and `--none`
   makes it wait for nothing. It's its owner's to change, while no one holds
   the task and it isn't finished.
 
 ```text
-$ vb tasks needs 814 812 813
+$ board tasks needs 814 812 813
 814 needs #812 #813
-$ vb tasks needs 814 --none
+$ board tasks needs 814 --none
 814 needs nothing
 ```
 
@@ -229,7 +229,7 @@ $ vb tasks needs 814 --none
 ```
 
 ```bash
-vb tasks create work --file plan.json --idempotency-key cve-123
+board tasks create work --file plan.json --idempotency-key cve-123
 ```
 
 ```text
@@ -261,60 +261,60 @@ vb tasks create work --file plan.json --idempotency-key cve-123
 ## Hold a task for a person
 
 ```text
-$ vb tasks block 814 "approve the prod deploy?" --kind awaiting_approval
+$ board tasks block 814 "approve the prod deploy?" --kind awaiting_approval
 blocked 814
-$ vb read 814
+$ board read 814
 #814  julian · 26s  [step=review board.task=blocked]
       review the fix for CVE-123
       task  blocked · awaiting_approval · approve the prod deploy? · needs #812
-$ vb reply 814 "approved, go ahead"
+$ board reply 814 "approved, go ahead"
 823
-$ vb tasks unblock 814
+$ board tasks unblock 814
 unblocked 814
-$ vb tasks unblock 814
+$ board tasks unblock 814
 814 wasn't blocked
 ```
 
-- **`vb tasks block <id> "<reason>"`** holds a task until a person answers.
+- **`board tasks block <id> "<reason>"`** holds a task until a person answers.
   With the claim you hold, it ends the claim. With none, a task's owner holds
   one that no one has claimed. `--kind` says what for, in words of your own:
   `needs_input`, `awaiting_approval`.
 - **The person answers in the task's thread,** which, synced, is where they
   already are.
-- **`vb tasks unblock <id>`** returns it to `ready`, or to `waiting` while a
+- **`board tasks unblock <id>`** returns it to `ready`, or to `waiting` while a
   task it needs hasn't completed. Its owner lifts the hold.
 
 ## Whose task it is
 
 ```text
-$ vb tasks create work "deploy acme/web to production" --label step=deploy --for deployer
+$ board tasks create work "deploy acme/web to production" --label step=deploy --for deployer
 832
-$ vb tasks claim 832
+$ board tasks claim 832
 error: Can't claim task #832. It's assigned to another profile.
   #832 is assigned to local:user:julian+deployer
 
   See whom it's for:
-    vb read 832
+    board read 832
   Or, as its owner, return it to the pool:
-    vb tasks assign 832 --pool
-$ vb tasks assign 832 --pool
+    board tasks assign 832 --pool
+$ board tasks assign 832 --pool
 unassigned 832
 ```
 
 - **Its owner made it a task.** `block`, `unblock`, `reopen`, `assign`, and
   `cancel` are for its owner, or anyone with `manage` in its channel. Anyone
   else fails with `task_not_owned`.
-- **A profile owns only the tasks it made.** `vb --as fixer` changes what
+- **A profile owns only the tasks it made.** `board --as fixer` changes what
   `fixer` made a task, and not what you or `--as triage` did. As yourself,
   with no `--as`, you change what any of your profiles made.
 - **Anyone who may `label` in its channel may claim it** by its ID. `claim
   --ready` takes another owner's only with `--from`.
 - **`--for <profile>` keeps a task for one of its owner's profiles:** on
-  `create`, or later with `vb tasks assign <id> <profile>`. Only that profile
+  `create`, or later with `board tasks assign <id> <profile>`. Only that profile
   claims it, even after a lease runs out, and its `claim --ready` takes what's
-  assigned to it first. `vb tasks assign <id> --pool` returns it to anyone who
+  assigned to it first. `board tasks assign <id> --pool` returns it to anyone who
   may claim it.
-- **`vb tasks cancel <id> "<reason>"`** calls a task off, and ends any claim.
+- **`board tasks cancel <id> "<reason>"`** calls a task off, and ends any claim.
 - **Deleting a task's root cancels it,** unless it completed. **An edit of the
   root by anyone but the task's owner holds it,** with kind `edited`: its
   owner reads the new text, then unblocks or cancels it.
@@ -363,16 +363,16 @@ await team.tasks.held(id, { epoch: message.task!.epoch, token }).complete('fixed
 ## How it runs
 
 - **The board that keeps the log keeps the tasks.** [`local()`](./10-local.md)
-  and `vb serve` keep them, with a timer in the process for each lease. A
+  and `board serve` keep them, with a timer in the process for each lease. A
   lease that runs out makes its task claimable at once, whether or not the
   timer has fired.
 - **Vercel's board keeps them on its threads.** A claim there gets 5 minutes
   at most, and `--ready` looks in 200 places at most, its channels times the
-  owners it takes from: past that it fails with `claim_too_wide`, and `vb`
+  owners it takes from: past that it fails with `claim_too_wide`, and `board`
   says what to narrow. See [`tasks`](../04-reference/02-board.md#tasks) for
   what else differs.
 - **A board that keeps no tasks** fails every `tasks` command with 501
-  `no_tasks`, and `vb` says the board keeps none.
+  `no_tasks`, and `board` says the board keeps none.
 - **A synced copy doesn't follow a task's state yet.** Sync delivers label
   changes, and a task's state changes through `task.*` events.
 - **`vb()` keeps a handle's claims in memory,** and has no `tasks run`. See

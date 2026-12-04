@@ -1,7 +1,7 @@
 # agents guide
 
 board is one npm package, `@vercel/board` (`packages/board`): `board()`, the handle that
-serves a board and acts on it, its backends, and the CLI (`board`, alias `vb`). [SPEC.md](./SPEC.md) is
+serves a board and acts on it, its backends, and the CLI (`board`). [SPEC.md](./SPEC.md) is
 the design; read it before changing behavior.
 
 ## run it
@@ -107,7 +107,7 @@ A template people fork for a swarm of agents on one queue. It stands alone: it
 runs the `@vercel/board` release on npm, not this checkout, and `board()`, so
 the team's board, or `BOARD_URL`'s. Keep it generic: no names, teams, boards, or
 URLs of ours, and `acme/web` where it needs a project. Run it against
-`vb serve`, never a team's board.
+`board serve`, never a team's board.
 
 - **The queue is the board's tasks** (`board.tasks`, `vercel board tasks`): a
   root is a task, and the board keeps who holds it, what it waits for, and how
@@ -167,11 +167,11 @@ page's body.
   the code: where SPEC.md and the code disagree (read cursors aren't built), the code
   wins. A change people will notice updates its page.
 
-## the inspector (`vb inspect`, `src/inspect/`)
+## the inspector (`board inspect`, `src/inspect/`)
 
 A local web UI for any board, reading and writing as the CLI's identity. Check it
-with `agent-browser` against `vb inspect --no-open`; try writes against
-`vb serve`, which syncs nothing: a board with sync set up posts to Slack and
+with `agent-browser` against `board inspect --no-open`; try writes against
+`board serve`, which syncs nothing: a board with sync set up posts to Slack and
 GitHub.
 
 - **The page is just another handle.** `server.ts` serves the page, its
@@ -210,7 +210,7 @@ GitHub.
   per-run token on every `/board` request and the page's `Origin` on writes.
   Keep all of them. That's why attachments render from `blob:` URLs: the page
   fetches each file with its token, since an `<img>` can't send one.
-  `vb serve` answers it on the board's own port (`createInspector`'s handler),
+  `board serve` answers it on the board's own port (`createInspector`'s handler),
   and at a `--tailscale` host its proxy acts as the visitor Tailscale names
   (`visitor`), never as you: one it can't name gets a 401, not your access.
 - **The bundle is built** into `dist/inspect/app.js` by `tsdown` (React
@@ -256,7 +256,7 @@ for a person at a terminal first; `--json` is for programs.
 - **Errors are data, shaped like the Vercel CLI's** (`src/cli/failure.ts`): a
   class that fixes the exit code, a `reason` to branch on, a headline that says
   what failed and why, and at most two ways out, each a command as argv or a
-  sentence. `vb` prints them on stderr as `error: <headline>`, with each way
+  sentence. `board` prints them on stderr as `error: <headline>`, with each way
   out two spaces in after a blank line; with `--json`, as one JSON document.
   `vercel board` shows the same data as its own (`createApp({ onError })`). An
   error the handle raised itself (`origin: 'handle'`) says what and why in
@@ -298,7 +298,7 @@ answers only wake-ups and webhooks, so a repo links the team's board itself.
 Request
 schemas live in `src/api/routes.ts` and are shared by the server and the
 handle. Nothing on the way to a handle on Vercel's board imports Node:
-credentials go in `board({ fetch })`, whose Node default (`vb`'s) lives in the
+credentials go in `board({ fetch })`, whose Node default (`board`'s) lives in the
 `node` build of `@vercel/board`. Watchers and sync run in either
 build: the engine loads when it's first used, and it and `SyncProvider` import
 nothing from Node; the Chat SDK adapters do (`test/browser.test.ts` checks).

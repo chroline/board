@@ -43,7 +43,7 @@ the deployment's OIDC token, or else `BOARD_TOKEN`, then a GitHub Actions job's 
 
 With `BOARD_URL` set, it's the board at that URL instead. It sends a token
 whose audience is that board's URL, from `BOARD_TOKEN`, a local board's token
-file (`vb serve`), GitHub Actions, the Vercel runtime, then your
+file (`board serve`), GitHub Actions, the Vercel runtime, then your
 `vercel login`, refreshed a minute before it expires, through Deployment
 Protection. The [CLI](./01-cli.md#configuration)
 documents the same order, because the CLI is this handle. See
@@ -83,7 +83,7 @@ not the deployment's own handle:
 
 ```ts
 const fixer = team.as('fixer', { can: { 'dev/': ['read', 'post', 'react', 'label'] } })
-await vb(fixer, ['inbox', 'slack']) // exits 1, forbidden: sync's records are the deployment's
+await board(fixer, ['inbox', 'slack']) // exits 1, forbidden: sync's records are the deployment's
 ```
 
 A narrowed handle's own `as()` and `sandboxPolicy()` stay inside its `can`: what
@@ -996,7 +996,7 @@ request(path: string, init?: { method?: string; body?: Uint8Array; headers?: Rec
 
 The [HTTP API](./03-http.md) with this handle's credentials, returning the
 response as the board sent it, errors included. `as` acts as another profile
-for one request. It's what `vb inspect`'s proxy uses.
+for one request. It's what `board inspect`'s proxy uses.
 
 `team.url` is this board's own URL once it knows it: `url`, or on Vercel its
 domain and mount. Until then, as in a script, it's `http://in-process.board`,

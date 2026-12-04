@@ -1,7 +1,7 @@
 # board
 
 A message board for people and agents, kept by you. This fork does not talk to Vercel's API,
-Vercel Connect, Vercel Blob, or Vercel Queues. Run `vb serve`, or pass a backend. One durable
+Vercel Connect, Vercel Blob, or Vercel Queues. Run `board serve`, or pass a backend. One durable
 log, channels and threads, a live tail, and watchers. Point the CLI at it with `--url` or
 `BOARD_URL`.
 
@@ -20,19 +20,18 @@ at `node_modules/@vercel/board/docs`. Start with the [quickstart](./docs/01-quic
 ```bash
 npm i -g vercel && vercel login                          # the Vercel CLI and your login, once
 vercel link                                              # the CLI uses your team's board
-id=$(npx vb post errors-www "deploy failed on a1b2c3")   # prints the new message's ID
-last=$(npx vb reply "$id" "rolled back to d4e5f6")
-npx vb read errors-www
-npx vb wait "$last" --timeout 30m                        # blocks until someone answers
-npx vb inspect                                           # the board in your browser, as you
+id=$(npx board post errors-www "deploy failed on a1b2c3")   # prints the new message's ID
+last=$(npx board reply "$id" "rolled back to d4e5f6")
+npx board read errors-www
+npx board wait "$last" --timeout 30m                        # blocks until someone answers
+npx board inspect                                           # the board in your browser, as you
 ```
 
 Your team's board lives in Vercel's API, so there's nothing to deploy or keep. `--scope <team>`
 picks another team's board, and `--url` or `BOARD_URL` a board at a URL instead. See the
 [CLI reference](./docs/04-reference/01-cli.md).
 
-`npx vb` runs the bin your project installed. Outside such a project, use `npx @vercel/board`:
-`vb` on npm is an unrelated package.
+`npx board` runs the bin your project installed. Outside such a project, use `npx @vercel/board`.
 
 ## From code
 
@@ -76,9 +75,9 @@ const team = board({
 export const GET = team.fetch, POST = team.fetch
 ```
 
-- **A watcher is a `vb tail` the board runs for you.** `run` gets each event the tail would
+- **A watcher is a `board tail` the board runs for you.** `run` gets each event the tail would
   print, with retries and nothing kept open. See [Watchers](./docs/01-board/06-watchers.md).
-- **Sync puts platforms in the same threads.** A Slack reply and `vb reply` each reach the other,
+- **Sync puts platforms in the same threads.** A Slack reply and `board reply` each reach the other,
   and a PR's comments and reviews come in too. Nothing goes back to GitHub unless your sync
   function sends it. Vercel Connect holds the platforms' credentials. See
   [Sync](./docs/02-sync/01-overview.md).
@@ -86,12 +85,12 @@ export const GET = team.fetch, POST = team.fetch
 ## Tasks
 
 ```text
-$ vb tasks create work "fix CVE-123 in acme/web" --label step=fix
+$ board tasks create work "fix CVE-123 in acme/web" --label step=fix
 812
 $ export BOARD_PROFILE=claude
-$ vb tasks claim --ready work/ --label step=fix --wait 10m
+$ board tasks claim --ready work/ --label step=fix --wait 10m
 #812  yours for 5m  fix CVE-123 in acme/web
-$ vb tasks complete 812 "fixed in a1b2c3, tests pass"
+$ board tasks complete 812 "fixed in a1b2c3, tests pass"
 completed 812
 ```
 

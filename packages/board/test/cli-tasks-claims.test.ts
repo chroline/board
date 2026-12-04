@@ -7,7 +7,7 @@ import { asProfile, bo, claimOn, claimsDir, create, deployment, events, failure,
 
 useBoard()
 
-describe("vb tasks, with the claim it keeps", () => {
+describe("board tasks, with the claim it keeps", () => {
   it('keeps a claim for the profile that took it, between commands: only this user reads it, and a run as anyone else holds none', async () => {
     const id = await create('held', 'a long migration')
     const mine = asProfile('Migrator')
@@ -25,14 +25,14 @@ describe("vb tasks, with the claim it keeps", () => {
     for (const [other, who] of [[asProfile('reviewer'), 'reviewer'], [{}, 'yourself']] as const) {
       const refused = await vb(['tasks', 'complete', id, 'not mine'], other)
       expect(refused).toMatchObject({ code: 1, stdout: '' })
-      expect(refused.stderr).toBe(`error: You hold no claim on task #${id} as ${who}.\n\n  Claim it:\n    vb tasks claim ${id}\n`)
+      expect(refused.stderr).toBe(`error: You hold no claim on task #${id} as ${who}.\n\n  Claim it:\n    board tasks claim ${id}\n`)
     }
-    expect(failure(await vb(['tasks', 'renew', id, '--json'], asProfile('reviewer')))).toMatchObject({ reason: 'claim_not_held', next: [{ argv: ['vb', 'tasks', 'claim', id] }] })
+    expect(failure(await vb(['tasks', 'renew', id, '--json'], asProfile('reviewer')))).toMatchObject({ reason: 'claim_not_held', next: [{ argv: ['board', 'tasks', 'claim', id] }] })
     // Named with --as, the profile is in the way out too, so the claim it takes is the one the next command finds.
     expect(failure(await vb(['tasks', 'renew', id, '--as', 'reviewer', '--json']))).toMatchObject({
       reason: 'claim_not_held',
       message: `You hold no claim on task #${id} as reviewer.`,
-      next: [{ argv: ['vb', 'tasks', 'claim', id, '--as', 'reviewer'] }],
+      next: [{ argv: ['board', 'tasks', 'claim', id, '--as', 'reviewer'] }],
     })
     expect(await state(id)).toBe('claimed')
 
@@ -44,7 +44,7 @@ describe("vb tasks, with the claim it keeps", () => {
     expect(await ok(['tasks', 'complete', id, 'migrated'], mine)).toBe(`completed ${id}\n`)
     // Settled, the claim is over, and so is its file.
     expect(await claimOn(id)).toEqual([])
-    expect((await vb(['tasks', 'release', id], mine)).stderr).toBe(`error: You hold no claim on task #${id} as migrator. It's completed already.\n\n  See where it stands:\n    vb read ${id}\n`)
+    expect((await vb(['tasks', 'release', id], mine)).stderr).toBe(`error: You hold no claim on task #${id} as migrator. It's completed already.\n\n  See where it stands:\n    board read ${id}\n`)
   }, 60_000)
 
   it("says a profile the board won't take is the problem, with the board's rule under it and invalid_profile to branch on", async () => {
@@ -75,7 +75,7 @@ describe("vb tasks, with the claim it keeps", () => {
     const lost = await vb(['tasks', 'complete', id, 'rotated', '--as', 'rotator'])
     expect(lost).toMatchObject({ code: 1, stdout: '' })
     expect(lost.stderr).toMatch(
-      new RegExp(`^error: Lost the claim on task #${id}\\. Its lease ran out, or the task moved on\\.\\n  [^\\n]+\\n\\n  See where it stands:\\n    vb read ${id}\\n  Or claim it again:\\n    vb tasks claim ${id} --as rotator\\n$`),
+      new RegExp(`^error: Lost the claim on task #${id}\\. Its lease ran out, or the task moved on\\.\\n  [^\\n]+\\n\\n  See where it stands:\\n    board read ${id}\\n  Or claim it again:\\n    board tasks claim ${id} --as rotator\\n$`),
     )
     expect(await claimOn(id)).toEqual([])
     expect(failure(await vb(['tasks', 'complete', id, '--json'], mine)).reason).toBe('claim_not_held')
@@ -106,12 +106,12 @@ describe("vb tasks, with the claim it keeps", () => {
     // An option another task verb takes is refused, not dropped: --file is a plan's, for tasks create.
     const filed = await vb(['tasks', 'complete', id, '--file', 'result.txt'])
     expect(filed).toMatchObject({ code: 2, stdout: '' })
-    expect(filed.stderr.split('\n')[0]).toBe('error: Unknown option --file for vb tasks complete.')
-    expect((await vb(['tasks', 'fail', id, 'flaky', '--label', 'step=fix'])).stderr.split('\n')[0]).toBe('error: Unknown option --label for vb tasks fail.')
+    expect(filed.stderr.split('\n')[0]).toBe('error: Unknown option --file for board tasks complete.')
+    expect((await vb(['tasks', 'fail', id, 'flaky', '--label', 'step=fix'])).stderr.split('\n')[0]).toBe('error: Unknown option --label for board tasks fail.')
     expect(await state(id)).toBe('claimed')
     expect(JSON.parse(await ok(['tasks', 'complete', id, 'green on the third run', '--json']))).toMatchObject({ outcome: 'completed', task: { task: { state: 'completed', result: 'green on the third run' } } })
     const finished = await vb(['tasks', 'claim', id])
-    expect(finished.stderr).toMatch(new RegExp(`^error: Can't claim task #${id}\\. It's finished\\.\\n  [^\\n]+\\n\\n  See how it ended:\\n    vb read ${id}\\n$`))
+    expect(finished.stderr).toMatch(new RegExp(`^error: Can't claim task #${id}\\. It's finished\\.\\n  [^\\n]+\\n\\n  See how it ended:\\n    board read ${id}\\n$`))
     expect((await vb(['tasks', 'complete', id, 'one', 'two'])).code).toBe(2)
   }, 60_000)
 
@@ -124,12 +124,12 @@ describe("vb tasks, with the claim it keeps", () => {
     expect(await claimOn(id)).toEqual([])
 
     const blocked = await vb(['tasks', 'claim', id], await bo())
-    expect(blocked.stderr).toMatch(new RegExp(`^error: Can't claim task #${id}\\. It's held for a person\\.\\n  [^\\n]+\\n\\n  See what it's held for:\\n    vb read ${id}\\n  Or, as its owner, lift the hold:\\n    vb tasks unblock ${id}\\n$`))
+    expect(blocked.stderr).toMatch(new RegExp(`^error: Can't claim task #${id}\\. It's held for a person\\.\\n  [^\\n]+\\n\\n  See what it's held for:\\n    board read ${id}\\n  Or, as its owner, lift the hold:\\n    board tasks unblock ${id}\\n$`))
     // Completing it without a claim says the hold comes first, as a claim would be refused.
     expect(await vb(['tasks', 'complete', id, 'deployed'])).toEqual({
       code: 1,
       stdout: '',
-      stderr: `error: You hold no claim on task #${id} as yourself. It's held for a person: claim it once the hold lifts.\n\n  As its owner, lift the hold, then claim it:\n    vb tasks unblock ${id}\n  See where it stands:\n    vb read ${id}\n`,
+      stderr: `error: You hold no claim on task #${id} as yourself. It's held for a person: claim it once the hold lifts.\n\n  As its owner, lift the hold, then claim it:\n    board tasks unblock ${id}\n  See where it stands:\n    board read ${id}\n`,
     })
     expect(await ok(['tasks', 'unblock', id])).toBe(`unblocked ${id}\n`)
     expect(await ok(['tasks', 'unblock', id])).toBe(`${id} wasn't blocked\n`)
@@ -145,12 +145,12 @@ describe("vb tasks, with the claim it keeps", () => {
     expect(await vb(['tasks', 'complete', after, 'passed'])).toEqual({
       code: 1,
       stdout: '',
-      stderr: `error: You hold no claim on task #${after} as yourself. It waits for what it needs (#${id}): claim it once those complete.\n\n  See what it waits for:\n    vb read ${after}\n`,
+      stderr: `error: You hold no claim on task #${after} as yourself. It waits for what it needs (#${id}): claim it once those complete.\n\n  See what it waits for:\n    board read ${after}\n`,
     })
     expect(failure(await vb(['tasks', 'claim', after, '--json'])).reason).toBe('task_waiting')
     // Once it's finished, there's no claim to take.
     await ok(['tasks', 'complete', id, 'deployed'], await bo())
-    expect(failure(await vb(['tasks', 'complete', id, 'deployed', '--json']))).toMatchObject({ reason: 'claim_not_held', message: `You hold no claim on task #${id} as yourself. It's completed already.`, next: [{ argv: ['vb', 'read', id] }] })
+    expect(failure(await vb(['tasks', 'complete', id, 'deployed', '--json']))).toMatchObject({ reason: 'claim_not_held', message: `You hold no claim on task #${id} as yourself. It's completed already.`, next: [{ argv: ['board', 'read', id] }] })
     expect(await vb(['tasks', 'block', id])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Missing what you need from a person, in a line\.\n/) })
   }, 60_000)
 
@@ -162,7 +162,7 @@ describe("vb tasks, with the claim it keeps", () => {
     const refused = await vb(['tasks', 'claim', id])
     expect(refused.code).toBe(1)
     expect(refused.stderr).toMatch(
-      new RegExp(`^error: Can't claim task #${id}\\. It's assigned to another profile\\.\\n  [^\\n]+\\n\\n  See whom it's for:\\n    vb read ${id}\\n  Or, as its owner, return it to the pool:\\n    vb tasks assign ${id} --pool\\n$`),
+      new RegExp(`^error: Can't claim task #${id}\\. It's assigned to another profile\\.\\n  [^\\n]+\\n\\n  See whom it's for:\\n    board read ${id}\\n  Or, as its owner, return it to the pool:\\n    board tasks assign ${id} --pool\\n$`),
     )
     expect(await ok(['tasks', 'claim', id, '--as', 'fixer'])).toBe(`#${id}  yours for 15m  fix CVE-123\n`)
     // The claim is fixer's: as yourself you hold none of it.
@@ -195,7 +195,7 @@ describe("vb tasks, with the claim it keeps", () => {
     expect(await needs(review)).toEqual([notes])
     // Nothing is said, not left out: a command cut short changes nothing.
     const bare = await vb(['tasks', 'needs', review])
-    expect(bare).toEqual({ code: 2, stdout: '', stderr: 'error: Missing the tasks it waits for now, by ID, or --none for nothing.\n\n  See how to use it:\n    vb tasks --help\n' })
+    expect(bare).toEqual({ code: 2, stdout: '', stderr: 'error: Missing the tasks it waits for now, by ID, or --none for nothing.\n\n  See how to use it:\n    board tasks --help\n' })
     expect(failure(await vb(['tasks', 'needs', review, '--json'])).reason).toBe('missing_arguments')
     const both = await vb(['tasks', 'needs', review, fix, '--none'])
     expect([both.code, both.stdout, both.stderr.split('\n')[0]]).toEqual([2, '', `error: Tasks are what #${review} waits for, and --none for nothing: pass one of them.`])
@@ -212,7 +212,7 @@ describe("vb tasks, with the claim it keeps", () => {
     expect(circle).toEqual({
       code: 2,
       stdout: '',
-      stderr: `error: Can't change what task #${fix} needs. It waits for tasks you can read, and none that waits for it.\n  needs: #${review} waits for #${fix} already: they would wait for each other\n\n  See what it waits for now:\n    vb read ${fix}\n  Or see the tasks there are:\n    vb tasks --state all\n`,
+      stderr: `error: Can't change what task #${fix} needs. It waits for tasks you can read, and none that waits for it.\n  needs: #${review} waits for #${fix} already: they would wait for each other\n\n  See what it waits for now:\n    board read ${fix}\n  Or see the tasks there are:\n    board tasks --state all\n`,
     })
     expect(failure(await vb(['tasks', 'needs', fix, '999999', '--json']))).toMatchObject({ reason: 'invalid_needs', data: { error: { code: 'invalid_needs', status: 400 } } })
     expect(await needs(fix)).toEqual([])
@@ -221,14 +221,14 @@ describe("vb tasks, with the claim it keeps", () => {
     expect([theirs.code, theirs.stderr.split('\n')[0]]).toEqual([1, `error: You can't change what task #${review} needs. It's someone else's.`])
     await ok(['tasks', 'claim', fix])
     const held = await vb(['tasks', 'needs', fix, notes])
-    expect([held.code, held.stderr.split('\n')[0], held.stderr.split('\n').slice(2).join('\n')]).toEqual([1, `error: Can't change what task #${fix} needs. Someone holds it.`, `\n  See who holds it, and until when:\n    vb read ${fix}\n`])
+    expect([held.code, held.stderr.split('\n')[0], held.stderr.split('\n').slice(2).join('\n')]).toEqual([1, `error: Can't change what task #${fix} needs. Someone holds it.`, `\n  See who holds it, and until when:\n    board read ${fix}\n`])
     await ok(['tasks', 'complete', fix, 'fixed in a1b2c3'])
     const done = await vb(['tasks', 'needs', fix, notes])
     expect([done.code, done.stderr.split('\n')[0]]).toEqual([1, `error: Can't change what task #${fix} needs. It's finished.`])
     expect(await needs(review)).toEqual([fix])
     // A thread that's no task says so, and how to make it one.
     const thread = (await ok(['post', 'needed', 'export times out'])).trim()
-    expect((await vb(['tasks', 'needs', thread, notes])).stderr).toBe(`error: #${thread} isn't a task.\n\n  Make it one:\n    vb tasks create ${thread}\n`)
+    expect((await vb(['tasks', 'needs', thread, notes])).stderr).toBe(`error: #${thread} isn't a task.\n\n  Make it one:\n    board tasks create ${thread}\n`)
   }, 60_000)
 
   it("cancels a task as its owner, and tells anyone else it isn't theirs", async () => {
@@ -237,7 +237,7 @@ describe("vb tasks, with the claim it keeps", () => {
     const refused = await vb(['tasks', 'cancel', id, 'mine now'], web)
     expect(refused).toMatchObject({ code: 1, stdout: '' })
     // What a board refuses says which board, as any refusal does.
-    expect(refused.stderr).toMatch(new RegExp(`^error: You can't cancel task #${id}\\. It's someone else's\\.\\n  [^\\n]+\\n  Board +${url}\\n\\n  See whose it is:\\n    vb read ${id}\\n$`))
+    expect(refused.stderr).toMatch(new RegExp(`^error: You can't cancel task #${id}\\. It's someone else's\\.\\n  [^\\n]+\\n  Board +${url}\\n\\n  See whose it is:\\n    board read ${id}\\n$`))
     expect(failure(await vb(['tasks', 'unblock', id, '--json'], web)).reason).toBe('task_not_owned')
     expect(await state(id)).toBe('ready')
 
@@ -252,7 +252,7 @@ describe("vb tasks, with the claim it keeps", () => {
   }, 60_000)
 })
 
-describe('vb tasks run', () => {
+describe('board tasks run', () => {
   /** A command for `run`: this Node, running `script`. */
   const node = (script: string) => ['--', process.execPath, '-e', script]
 
@@ -298,7 +298,7 @@ describe('vb tasks run', () => {
     expect((await task(unrun)).task).toMatchObject({ state: 'ready', epoch: 1 })
     expect(await claimOn(unrun)).toEqual([])
 
-    expect(await vb(['tasks', 'run', unrun])).toMatchObject({ code: 2, stderr: 'error: Missing the command to run: put it after --.\n\n  Run a command on a task:\n    vb tasks run <ID> -- <COMMAND>\n' })
+    expect(await vb(['tasks', 'run', unrun])).toMatchObject({ code: 2, stderr: 'error: Missing the command to run: put it after --.\n\n  Run a command on a task:\n    board tasks run <ID> -- <COMMAND>\n' })
     expect(await vb(['tasks', 'run', '--', 'true'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Missing the task to run it on: its ID, or --ready and a channel\.\n/) })
     // A task someone holds isn't run: the command never starts.
     await ok(['tasks', 'claim', unrun], await bo())
@@ -307,7 +307,7 @@ describe('vb tasks run', () => {
 
   it("leaves a task the command settled itself as it is, and exits with the command's code", async () => {
     const mine = asProfile('worker')
-    /** A command that runs `vb tasks <args> $BOARD_TASK …` as this profile, then exits `code`. */
+    /** A command that runs `board tasks <args> $BOARD_TASK …` as this profile, then exits `code`. */
     const settles = (args: string, code: number) =>
       node(
         `const { spawnSync } = require('node:child_process'); const [verb, ...rest] = ${JSON.stringify(args.split(' '))};` +
@@ -406,7 +406,7 @@ describe('vb tasks run', () => {
     await ok(['tasks', 'cancel', id, 'no longer needed'])
     expect(await running.exited).toBe(1)
     expect(running.printed.stdout).toBe('started\n')
-    expect(running.printed.stderr).toBe(`error: Lost the claim on task #${id} while the command ran, so it was stopped.\n\n  See where the task stands:\n    vb read ${id}\n`)
+    expect(running.printed.stderr).toBe(`error: Lost the claim on task #${id} while the command ran, so it was stopped.\n\n  See where the task stands:\n    board read ${id}\n`)
     expect((await task(id)).task).toMatchObject({ state: 'canceled', reason: 'no longer needed' })
     expect(await claimOn(id)).toEqual([])
   }, 60_000)

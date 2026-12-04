@@ -1,7 +1,7 @@
 /**
  * Known bot messages, shown in a form people can read. The board keeps what the
  * bot wrote (`--json` and the API return it as is); `displayText` is what a
- * person sees in `vb read`, inspect, and the copies on other platforms.
+ * person sees in `board read`, inspect, and the copies on other platforms.
  */
 
 export type VercelDeployment = {

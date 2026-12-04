@@ -57,7 +57,7 @@ function usage(message: string, options: { reason?: string; next?: Recovery[] } 
 /** A command's help page, which says how to use it. */
 const helpRecovery = (command = current.command): Recovery => ({ instruction: 'See how to use it', argv: [...cli(), ...(command ? [command] : []), '--help'] })
 
-/** This CLI's name as argv, to build a command a person runs: `['vb']`, `['vercel', 'board']`. */
+/** This CLI's name as argv, to build a command a person runs: `['board']`, `['vercel', 'board']`. */
 const cli = () => named().split(' ')
 
 /** This run's command as typed, with `extra` where options go: before any `--`, after which everything is text. */
@@ -133,7 +133,7 @@ function markAttachmentId(args: string[]): string[] {
   }
   return args
 }
-/** Commands that are gone, and what to run instead. Their flags don't matter: an old hook's `vb update --skip` gets this too. */
+/** Commands that are gone, and what to run instead. Their flags don't matter: an old hook's `board update --skip` gets this too. */
 function removedCommand(word: string): Failed | undefined {
   const gone = (next: Recovery[], why = '') => usage(`\`${named()} ${word}\` is gone.${why}`, { reason: 'unknown_command', next })
   const url: Recovery[] = [
@@ -276,8 +276,8 @@ function help(words: readonly string[] = []): string {
   return rootHelp({ name: app.name, commands: own }, VERSION)
 }
 
-/** How messages name this CLI: `vb` for the standalone one, as they always have, or the app's own name. */
-const named = () => (app.name === 'board' ? 'vb' : app.name)
+/** How messages name this CLI: the app's own name. The standalone one is `board`. */
+const named = () => app.name
 
 /** The commands that take their text as an argument, where text that starts with `-` goes after `--`. */
 const TEXT = new Set(['post', 'reply', 'edit', 'schedule'])
@@ -1108,7 +1108,7 @@ function failureOf(error: unknown): Failure {
       current.command === 'conformance'
         ? [
             // It refuses the team's board unnamed: another board by its URL, or the team's own by its name, which it posts to and changes the grants of.
-            { instruction: 'Check a board by its URL, such as one from vb serve', argv: [...rerunWithout(['--name', '--scope']).filter((arg) => arg !== '--ensure'), '--url', '<URL>'] },
+            { instruction: 'Check a board by its URL, such as one from board serve', argv: [...rerunWithout(['--name', '--scope']).filter((arg) => arg !== '--ensure'), '--url', '<URL>'] },
             { instruction: "Or the team's own board, which it posts to and changes the grants of", argv: [...rerunWithout(['--name']).filter((arg) => arg !== '--ensure'), '--name', 'General'] },
           ]
         : flags.name !== undefined
@@ -1312,7 +1312,7 @@ function connection(url: string | undefined = flags.url, options: { token?: stri
 
 /**
  * The team's boards, in Vercel's API: `--scope`'s team, the one `--url` or `BOARD_URL` names when
- * it's a team's board there, or the one the environment finds. A board of its own (`vb serve`, a
+ * it's a team's board there, or the one the environment finds. A board of its own (`board serve`, a
  * deployment's) is one board, with no team's to list.
  */
 async function teamBoards(): Promise<never> {
@@ -2404,7 +2404,7 @@ function checkPlan(plan: Record<string, unknown>[], where: string): void {
     const odd = task.needs.find((need) => !isNeed(need))
     if (odd !== undefined) {
       const said = JSON.stringify(odd)
-      throw usage(`Task ${at + 1} of ${where} needs ${said.length > 60 ? `${said.slice(0, 59)}…` : said}. A need is a key of the plan's own, like "fix" or {"key": "fix"}, or a task's ID as vb prints it or as {"id": "…"}.`, { next: [planHelp()] })
+      throw usage(`Task ${at + 1} of ${where} needs ${said.length > 60 ? `${said.slice(0, 59)}…` : said}. A need is a key of the plan's own, like "fix" or {"key": "fix"}, or a task's ID as board prints it or as {"id": "…"}.`, { next: [planHelp()] })
     }
   }
 }
@@ -2774,7 +2774,7 @@ async function tasks(args: string[]): Promise<number> {
     const id = claim.task.id
     runTask = id
     const lease = seconds('lease')
-    // The command may settle the task itself, with this claim (`vb tasks complete "$BOARD_TASK"`): that's its work done, not a lost claim.
+    // The command may settle the task itself, with this claim (`board tasks complete "$BOARD_TASK"`): that's its work done, not a lost claim.
     let settled: MessageView | null = null
     const ran = await runCommand(command, {
       env: { ...process.env, BOARD_TASK: id },

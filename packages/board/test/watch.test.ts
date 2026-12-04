@@ -63,7 +63,7 @@ describe('tail expressions', () => {
 })
 
 describe('watchers', () => {
-  it('run on what the same `vb tail` prints, exactly as it prints it', async () => {
+  it('run on what the same `board tail` prints, exactly as it prints it', async () => {
     const triage = recorder('firehose')
     const { fetch } = testBoard({ watch: { triage: triage.watcher } })
     const julian = caller(fetch, await personToken(), {})

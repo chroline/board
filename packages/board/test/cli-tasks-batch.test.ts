@@ -5,7 +5,7 @@ import type { MessageView } from '../src/api/routes.ts'
 import { tmp, useBoard, vb } from './cli-harness.ts'
 import { create, failure, ok, task } from './cli-tasks-harness.ts'
 
-// `vb tasks create <channel> --file`: a plan of tasks from a JSON file, against a served local board.
+// `board tasks create <channel> --file`: a plan of tasks from a JSON file, against a served local board.
 
 useBoard()
 
@@ -19,7 +19,7 @@ async function planFile(tasks: unknown, name = 'plan.json'): Promise<string> {
 const rows = (stdout: string) => stdout.split('\n').filter(Boolean)
 const idOf = (row: string) => /^#(\S+)/.exec(row)![1]!
 
-describe('vb tasks create --file', () => {
+describe('board tasks create --file', () => {
   it('makes the tasks a JSON file holds, each waiting for the ones it names, and prints them as the list does', async () => {
     const before = await create('plans', 'cut the release branch')
     const path = await planFile([
@@ -32,7 +32,7 @@ describe('vb tasks create --file', () => {
     const made = await vb(['tasks', 'create', 'plans', '--file', path, '--idempotency-key', 'cve-123'])
     expect(made).toMatchObject({ code: 0, stderr: '' })
     const [fix, review, ship] = rows(made.stdout).map(idOf)
-    // A line a task, as `vb tasks` shows them: the same rows, after the one that was there.
+    // A line a task, as `board tasks` shows them: the same rows, after the one that was there.
     const listed = await ok(['tasks', 'plans'])
     expect(rows(listed).slice(1)).toEqual(rows(made.stdout))
     expect(rows(made.stdout).map((row) => row.replace(/\s+/g, ' '))).toEqual([
@@ -84,10 +84,10 @@ describe('vb tasks create --file', () => {
     expect(prose.stderr.replaceAll(notes, 'notes.md').split('\n').slice(0, 3)).toEqual([
       "error: notes.md isn't JSON: --file on tasks create is a plan of tasks.",
       '',
-      "  One task's text goes on stdin, as -: vb tasks create prose --label step=fix - < notes.md",
+      "  One task's text goes on stdin, as -: board tasks create prose --label step=fix - < notes.md",
     ])
     const piped = await vb(['tasks', 'create', 'prose', '--file', '-', '--label', 'step=fix'], {}, 'fix it')
-    expect(piped.stderr.split('\n')[2]).toBe("  One task's text goes on stdin, as -: vb tasks create prose --label step=fix -")
+    expect(piped.stderr.split('\n')[2]).toBe("  One task's text goes on stdin, as -: board tasks create prose --label step=fix -")
     // That command makes the one task, with the file's text and the label.
     const made = (await ok(['tasks', 'create', 'prose', '--label', 'step=fix', '-'], {}, '# fix the flaky test\n\nit fails one run in ten')).trim()
     expect(await task(made)).toMatchObject({ text: '# fix the flaky test\n\nit fails one run in ten', labels: { step: 'fix' }, task: { state: 'ready' } })
@@ -104,10 +104,10 @@ describe('vb tasks create --file', () => {
     expect(await misused(['none', '--text-file', plan])).toBe('error: --text-file is gone from tasks create.')
     // Only where they were: a claim never took either, and a grant's --file is its grants, not a plan.
     const first = async (args: string[]) => (await vb(args)).stderr.split('\n')[0]
-    expect(await first(['tasks', 'claim', '1', '--tasks-file', plan])).toBe('error: Unknown option --tasks-file for vb tasks.')
-    expect(await first(['tasks', 'claim', '1', '--text-file', plan])).toBe('error: Unknown option --text-file for vb tasks.')
-    expect(await first(['grants', 'create', '--tasks-file', plan])).toBe('error: Unknown option --tasks-file for vb grants.')
-    expect(await first(['grants', 'create', '--text-file', plan])).toBe('error: Unknown option --text-file for vb grants.')
+    expect(await first(['tasks', 'claim', '1', '--tasks-file', plan])).toBe('error: Unknown option --tasks-file for board tasks.')
+    expect(await first(['tasks', 'claim', '1', '--text-file', plan])).toBe('error: Unknown option --text-file for board tasks.')
+    expect(await first(['grants', 'create', '--tasks-file', plan])).toBe('error: Unknown option --tasks-file for board grants.')
+    expect(await first(['grants', 'create', '--text-file', plan])).toBe('error: Unknown option --text-file for board grants.')
     const thread = await create('elsewhere', 'a thread that is there')
     expect(await misused([thread, '--file', plan])).toBe(`error: --file holds a plan, which starts threads in a channel, and #${thread} is a thread.`)
     expect(await ok(['channels'])).not.toMatch(/^none\b/m)
@@ -152,22 +152,22 @@ describe('vb tasks create --file', () => {
       return ran.stderr.replaceAll(path, 'plan.json').split('\n')
     }
     // A key an edit away from one a task takes is said with that one, and with the task it's on.
-    expect(await refused([{ key: 'fix', text: 'fix it' }, { text: 'review it', need: [{ key: 'fix' }] }])).toEqual(['error: Unknown key "need" on task 2 of plan.json. Did you mean "needs"?', '', '  See what a plan takes:', '    vb tasks create --help', ''])
+    expect(await refused([{ key: 'fix', text: 'fix it' }, { text: 'review it', need: [{ key: 'fix' }] }])).toEqual(['error: Unknown key "need" on task 2 of plan.json. Did you mean "needs"?', '', '  See what a plan takes:', '    board tasks create --help', ''])
     expect((await refused([{ text: 'fix it', label: { step: 'fix' } }]))[0]).toBe('error: Unknown key "label" on task 1 of plan.json. Did you mean "labels"?')
     expect((await refused([{ text: 'fix it' }, { text: 'review it' }, { text: 'ship it', 'no-sync': true }]))[0]).toBe('error: Unknown key "no-sync" on task 3 of plan.json. Did you mean "noSync"?')
     expect((await refused([{ text: 'fix it', Needs: [] }]))[0]).toBe('error: Unknown key "Needs" on task 1 of plan.json. Did you mean "needs"?')
     // One that's near none is said with what a task takes.
     expect((await refused([{ text: 'fix it', priority: 'high' }])).slice(0, 2)).toEqual(['error: Unknown key "priority" on task 1 of plan.json.', '  a task takes key, text, labels, needs, for, noSync, attachments'])
     // What a task waits for is a list, each a task's ID or a key of the plan's own.
-    expect((await refused([{ key: 'fix', text: 'fix it' }, { text: 'review it', needs: [{ key: 'fix' }, { ref: 'fix' }] }]))[0]).toBe('error: Task 2 of plan.json needs {"ref":"fix"}. A need is a key of the plan\'s own, like "fix" or {"key": "fix"}, or a task\'s ID as vb prints it or as {"id": "…"}.')
+    expect((await refused([{ key: 'fix', text: 'fix it' }, { text: 'review it', needs: [{ key: 'fix' }, { ref: 'fix' }] }]))[0]).toBe('error: Task 2 of plan.json needs {"ref":"fix"}. A need is a key of the plan\'s own, like "fix" or {"key": "fix"}, or a task\'s ID as board prints it or as {"id": "…"}.')
     for (const odd of [true, null, ['812'], { id: 812 }, { id: '' }, { id: '812', key: 'fix' }, { key: 'fix', text: 'fix it' }, { key: 5 }, '', '#', 1.5])
-      expect((await refused([{ text: 'review it', needs: ['812', odd] }]))[0]).toBe(`error: Task 1 of plan.json needs ${JSON.stringify(odd)}. A need is a key of the plan's own, like "fix" or {"key": "fix"}, or a task's ID as vb prints it or as {"id": "…"}.`)
-    expect((await refused([{ text: 'review it', needs: [{ task: 'a'.repeat(100) }] }]))[0]).toBe(`error: Task 1 of plan.json needs {"task":"${'a'.repeat(50)}…. A need is a key of the plan's own, like "fix" or {"key": "fix"}, or a task's ID as vb prints it or as {"id": "…"}.`)
+      expect((await refused([{ text: 'review it', needs: ['812', odd] }]))[0]).toBe(`error: Task 1 of plan.json needs ${JSON.stringify(odd)}. A need is a key of the plan's own, like "fix" or {"key": "fix"}, or a task's ID as board prints it or as {"id": "…"}.`)
+    expect((await refused([{ text: 'review it', needs: [{ task: 'a'.repeat(100) }] }]))[0]).toBe(`error: Task 1 of plan.json needs {"task":"${'a'.repeat(50)}…. A need is a key of the plan's own, like "fix" or {"key": "fix"}, or a task's ID as board prints it or as {"id": "…"}.`)
     expect((await refused([{ text: 'review it', needs: '812' }]))[0]).toBe('error: Task 1 of plan.json has needs that aren\'t a list, such as [{"key": "fix"}, "812"].')
     // From stdin, and for a program: the same, as one document.
     const piped = await vb(['tasks', 'create', 'typos', '--file', '-', '--json'], {}, JSON.stringify([{ text: 'fix it', labls: { step: 'fix' } }]))
     expect([piped.code, piped.stdout]).toEqual([2, ''])
-    expect(failure(piped)).toMatchObject({ reason: 'invalid_arguments', message: 'Unknown key "labls" on task 1 of stdin. Did you mean "labels"?', next: [{ argv: ['vb', 'tasks', 'create', '--help'] }] })
+    expect(failure(piped)).toMatchObject({ reason: 'invalid_arguments', message: 'Unknown key "labls" on task 1 of stdin. Did you mean "labels"?', next: [{ argv: ['board', 'tasks', 'create', '--help'] }] })
     // Nothing was sent: no task before the one refused was made, so the channel isn't there, and a board that can't be reached isn't asked.
     expect(await ok(['channels'])).not.toMatch(/^typos\b/m)
     expect((await refused([{ text: 'fix it', for: 'fixer', need: [] }], { BOARD_URL: 'http://127.0.0.1:1/api/board' }))[0]).toBe('error: Unknown key "need" on task 1 of plan.json. Did you mean "needs"?')
@@ -209,7 +209,7 @@ describe('vb tasks create --file', () => {
       `  made 100 of 120: #${made[0]} to #${made[99]}`,
       '',
       '  Make the rest, under the same key: what was made stays as it is:',
-      `    vb tasks create shards --file ${broken} --idempotency-key ${key}`,
+      `    board tasks create shards --file ${broken} --idempotency-key ${key}`,
       '',
     ])
     // The same file under that key stops at the same task, and makes nothing more.
@@ -229,10 +229,10 @@ describe('vb tasks create --file', () => {
     const document = failure(json) as ReturnType<typeof failure> & { data: { created: string[]; total: number; error: { code: string } } }
     expect(document).toMatchObject({ reason: 'invalid_needs', data: { total: 120, error: { code: 'invalid_needs', status: 400 } } })
     expect(document.data.created).toHaveLength(100)
-    expect(document.next).toEqual([expect.objectContaining({ argv: ['vb', 'tasks', 'create', 'shards-again', '--file', broken, '--json', '--idempotency-key', 'shards-again-1'] })])
+    expect(document.next).toEqual([expect.objectContaining({ argv: ['board', 'tasks', 'create', 'shards-again', '--file', broken, '--json', '--idempotency-key', 'shards-again-1'] })])
     // A plan whose first write is refused made nothing: it says so by saying nothing of what was made.
     const first = await planFile([{ text: 'waits for nothing there', needs: ['999999'] }])
     const none = await vb(['tasks', 'create', 'nothing', '--file', first])
-    expect(none.stderr).toBe("error: Can't create tasks in nothing. A task's needs are tasks you can read, or keys of the plan's own.\n  needs: #999999 isn't a task\n\n  See the tasks there are:\n    vb tasks --state all\n")
+    expect(none.stderr).toBe("error: Can't create tasks in nothing. A task's needs are tasks you can read, or keys of the plan's own.\n  needs: #999999 isn't a task\n\n  See the tasks there are:\n    board tasks --state all\n")
   }, 120_000)
 })

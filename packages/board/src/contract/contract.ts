@@ -67,7 +67,7 @@ export const watchContract = contract({
     'watch.matched': z.object({
       /** The board thread, or for an inbox the platform thread: each one's matches go one at a time. */
       thread: QueueLane,
-      /** The board event, as `vb tail --json` prints it, as the watcher may see it, or a platform event for an inbox. */
+      /** The board event, as `board tail --json` prints it, as the watcher may see it, or a platform event for an inbox. */
       event: z.unknown(),
       /** A registered watcher's ID: its registrant's session holds all of its watchers' matches. */
       watcher: RemoteWatcherId.optional(),

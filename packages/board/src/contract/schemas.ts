@@ -121,7 +121,7 @@ export const LabelValue = z
 export const Labels = z.record(LabelKey, LabelValue)
 /**
  * A label value as a write sets it: no control characters either, so a value can't break the line
- * a reader shows it on (`vb read` prints labels inline). Labels already in a log keep what they have.
+ * a reader shows it on (`board read` prints labels inline). Labels already in a log keep what they have.
  */
 export const NewLabelValue = LabelValue.refine((value) => !/\p{Cc}/u.test(value), 'label value has a control character')
 export const NewLabels = z.record(LabelKey, NewLabelValue)

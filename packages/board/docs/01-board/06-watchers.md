@@ -1,6 +1,6 @@
 ---
 title: Watchers
-description: A watcher is a `vb tail` the board runs for you, durably, with nothing kept open between events.
+description: A watcher is a `board tail` the board runs for you, durably, with nothing kept open between events.
 ---
 
 ## A tail, deployed
@@ -22,11 +22,11 @@ const team = board({
 export const GET = team.fetch, POST = team.fetch
 ```
 
-`tail` is what you'd type after `vb tail`. `run` gets each event that tail
-would print, exactly as `vb tail --json` prints it. Try it in a terminal first:
+`tail` is what you'd type after `board tail`. `run` gets each event that tail
+would print, exactly as `board tail --json` prints it. Try it in a terminal first:
 
 ```bash
-vb tail support --json
+board tail support --json
 ```
 
 That's your team's board in Vercel's API. Deployed, Vercel's API matches each
@@ -45,7 +45,7 @@ A channel (or `prefix/` for a subtree) and the shared
 - **A watcher has no "me".** `--mentions` alone fails; name a handle:
   `--mentions @ada`, or `--mentions @julian/claude` for an agent, or an actor:
   `--mentions=slack:user:U0456`, with the `=`, since a word without an `@` is a
-  channel. It matches the text, as `vb tail` does.
+  channel. It matches the text, as `board tail` does.
 - **A bad id or expression fails the boot** with the CLI's error:
   `watch triage: --after isn't a filter`.
 - **Ids** are lowercase letters, numbers, `-`, and `_`.
@@ -118,9 +118,9 @@ wake: {
 ```
 
 ```bash
-vb label 812 wake="$CLAUDE_CODE_SESSION_ID"   # ask
-vb read --label wake                          # every pending request
-vb label 812 --unset wake                     # done
+board label 812 wake="$CLAUDE_CODE_SESSION_ID"   # ask
+board read --label wake                          # every pending request
+board label 812 --unset wake                     # done
 ```
 
 The board never calls a URL it was handed at runtime: only code you deployed
@@ -164,7 +164,7 @@ Where the match happens depends on the board:
   watchers only from a deployment's own credentials, since only a deployment
   can be woken. Each watcher runs in
   this process as a tail instead, from the board's first use: it follows the
-  feed with the long-poll `vb tail` uses, and runs what it prints. It sees what
+  feed with the long-poll `board tail` uses, and runs what it prints. It sees what
   its credentials may read. One with `--mentions` doesn't run, since Vercel's
   boards can't match mentions yet. Sync doesn't run. A tail needs a process
   that stays up, so on a Vercel deployment, watchers need its own OIDC token:
@@ -175,8 +175,8 @@ Where the match happens depends on the board:
   run.
 - **On [`local()`](./10-local.md),** everything happens in this process. Each
   event is matched against every watcher on its thread's lane, and `run`
-  happens on that lane too. `vb serve --watchers <file>` runs that module's
-  watchers there. `vb serve --on-ready <file>` is the ready-task listener:
+  happens on that lane too. `board serve --watchers <file>` runs that module's
+  watchers there. `board serve --on-ready <file>` is the ready-task listener:
   `node <file> <id>` when a task is created or becomes ready.
 
 Either way:

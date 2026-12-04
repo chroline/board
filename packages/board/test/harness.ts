@@ -83,7 +83,7 @@ export function testBoard(options: MountOptions = {}) {
   const created = mount({
     store,
     blob: memoryBlob(),
-    // A local issuer too, as `vb serve` has: its tokens are the board's local user's, its owner.
+    // A local issuer too, as `board serve` has: its tokens are the board's local user's, its owner.
     auth: { ...testAuth, local: testLocal },
     ...options,
     // `url: undefined` lets the board infer its URL from requests, as the CLI's tests do.

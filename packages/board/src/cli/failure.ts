@@ -21,7 +21,7 @@ export type FailureClass =
   | 'canceled'
   | 'unknown'
 
-/** One way out: what to do, and the command that does it, whole (`['vb', 'read', 'dev', '--scope', '<TEAM>']`). */
+/** One way out: what to do, and the command that does it, whole (`['board', 'read', 'dev', '--scope', '<TEAM>']`). */
 export type Recovery = { instruction: string; argv?: string[] }
 
 export type Failure = {

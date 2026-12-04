@@ -139,7 +139,7 @@ const fixer = board().as('fixer')
 export const boardTool = tool({
   description: "The board's CLI: runs one command (read, reply, react, label, download, …) and returns what it prints. ['help'] lists them.",
   inputSchema: z.object({ args: z.array(z.string()) }),
-  execute: async ({ args }) => vb(fixer, args, { refuse: ['tail', 'wait'] }),
+  execute: async ({ args }) => board(fixer, args, { refuse: ['tail', 'wait'] }),
 })
 ```
 

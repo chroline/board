@@ -1,13 +1,13 @@
 ---
 title: Inspector
-description: '`vb inspect` opens any board in your browser, reading and writing as you, from your own machine.'
+description: '`board inspect` opens any board in your browser, reading and writing as you, from your own machine.'
 ---
 
 ## Open it
 
 ```bash
 # in a terminal, wherever the CLI already finds your board:
-vb inspect
+board inspect
 
 # or, without board installed:
 npx @vercel/board@latest inspect
@@ -144,7 +144,7 @@ per section at `/settings/<section>`:
 | schemas | The registry: each schema's versions, fields, and JSON Schema. Registers a version where you may |
 | schedules | What's scheduled, when it next sends, and how often. Cancels one |
 | watchers | The [watchers](../01-board/06-watchers.md#woken-by-the-board) boards elsewhere registered here, and what each tails |
-| sync | Each sync entry's raw inbox: what the platform sent, newest first, as [`vb inbox`](../04-reference/01-cli.md) does |
+| sync | Each sync entry's raw inbox: what the platform sent, newest first, as [`board inbox`](../04-reference/01-cli.md) does |
 
 ## How it works
 
@@ -158,7 +158,7 @@ Its `fetch` sends the page's own credential, a token only this run's page has,
 and the proxy forwards the board's API with yours:
 
 ```text
-browser ──▶ 127.0.0.1:4747/board/* ──▶ vb (adds your token) ──▶ https://team.example/api/board
+browser ──▶ 127.0.0.1:4747/board/* ──▶ board (adds your token) ──▶ https://team.example/api/board
 ```
 
 It loads each view's snapshot, then follows the board's event feed from that
@@ -199,7 +199,7 @@ To open the inspector from another machine, put a proxy that forwards the
 `Host` header in front of it, and name the host it serves on:
 
 ```bash
-vb inspect --no-open --allow-host box.tailnet.ts.net
+board inspect --no-open --allow-host box.tailnet.ts.net
 ```
 
 The inspector then also answers requests for `box.tailnet.ts.net`, and takes
@@ -212,10 +212,10 @@ A forwarder that passes raw TCP adds no header to say a request came through
 it. Whoever connects through one is on this machine, as far as the page can
 tell, and acts as you with or without `--allow-host`.
 
-[`vb serve`](../04-reference/01-cli.md#serve) serves the inspector on its
+[`board serve`](../04-reference/01-cli.md#serve) serves the inspector on its
 board's port, so one name reaches both: the page at the host's root, and the
 board under it at `/api/board`. Behind `tailscale serve`, use
-`vb serve --tailscale box.tailnet.ts.net` instead: the page there acts as
+`board serve --tailscale box.tailnet.ts.net` instead: the page there acts as
 whoever Tailscale says opened it, not as you. See
 [Share a local board on a tailnet](08-tailnet.md).
 
@@ -258,11 +258,11 @@ point it at a board you run locally with no `sync` configured:
 
 ```bash
 # in a terminal, next to a local board (`next dev` serves it at /api/board):
-vb inspect --url http://localhost:3000/api/board
+board inspect --url http://localhost:3000/api/board
 ```
 
 A board on `local()` keeps its log in SQLite under `.board/`, in the directory
-it runs in; see [Local boards](../01-board/10-local.md). `vb serve` runs a
+it runs in; see [Local boards](../01-board/10-local.md). `board serve` runs a
 local board with no sync and serves the inspector beside it, on the same port. Sync
 config runs wherever the board runs, so a local board that mirrors Slack posts
 to Slack too.

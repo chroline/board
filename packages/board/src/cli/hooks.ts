@@ -2,9 +2,9 @@ import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from '
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-// Earlier boards' `vb hooks install` added a turn-end hook to coding agents (Pi, as an extension) that
+// Earlier boards' `board hooks install` added a turn-end hook to coding agents (Pi, as an extension) that
 // reminded the agent to update the board. Those reminders are gone; what's left finds an installed hook
-// and removes it, with the allow rules it added, for `vb hooks uninstall`.
+// and removes it, with the allow rules it added, for `board hooks uninstall`.
 
 type Shape = 'nested' | 'flat' | 'extension'
 
@@ -32,7 +32,7 @@ type Config = { version?: number; hooks?: Record<string, Entries>; permissions?:
   unknown
 >
 
-/** A command an install wrote: `<vb> hook stop --agent <one of AGENTS>`, with whatever flags followed. Another tool's `hook stop` isn't ours. */
+/** A command an install wrote: `<board> hook stop --agent <one of AGENTS>`, with whatever flags followed. Another tool's `hook stop` isn't ours. */
 const ours = (entry: { command?: string }) => / hook stop --agent (?:claude|codex|cursor|pi)(?:\s|$)/.test(entry.command ?? '')
 
 function readConfig(path: string): Config {
@@ -109,7 +109,7 @@ export const cliOf = (command: string) => command.slice(0, command.indexOf(' hoo
 
 /**
  * The allow rules an install added, so the reminded commands ran without a prompt: Claude Code's
- * command prefixes (`vb update` from the oldest installs), and Cursor's `vb` on PATH.
+ * command prefixes (`board update` from the oldest installs), and Cursor's `board` on PATH.
  */
 export function allowRules(agent: HookAgent, cli: string): { file: string; rules: string[] } | null {
   if (agent === 'claude') return { file: AGENTS.claude.file(), rules: ['reply', 'post', 'read', 'channels', 'update'].map((sub) => `Bash(${cli} ${sub}:*)`) }

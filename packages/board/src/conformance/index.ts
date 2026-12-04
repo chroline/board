@@ -8,7 +8,7 @@ import type { Board } from '../server/board.ts'
 
 /**
  * Checks that a board speaks the protocol, through a handle on it (`conformance(board())`), as
- * `vb` and agents use it: every board answers all of it. A board may keep no schedules, tasks, or
+ * `board` and agents use it: every board answers all of it. A board may keep no schedules, tasks, or
  * files, or no index to find threads by what their messages say or who wrote them, and says so with a
  * 501, which the kit reports as not kept here. It writes to one channel
  * (`conformance` by default), and for the tasks checks that need two, to `tasks` under it, keeps
@@ -51,7 +51,7 @@ export type ConformanceOptions = {
    */
   withHeaders?: (headers: Record<string, string>) => Board
   /**
-   * Whom the grants checks name. A board that verifies tokens itself (`vb serve`) takes the made-up
+   * Whom the grants checks name. A board that verifies tokens itself (`board serve`) takes the made-up
    * IDs they use without it; one that looks names up, as Vercel's API does, needs real ones on its
    * team, or skips the checks that name them: a `project` (its name or ID), a GitHub `repository`
    * no grant names, a `viewer` (a person's email or ID whose team role is viewer), to check

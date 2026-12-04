@@ -1,6 +1,6 @@
 ---
 title: Build a UI
-description: 'A page of your own on `board()`: read threads, stay live, write, and work tasks, with the patterns `vb inspect` uses.'
+description: 'A page of your own on `board()`: read threads, stay live, write, and work tasks, with the patterns `board inspect` uses.'
 ---
 
 ## Where the handle lives
@@ -23,7 +23,7 @@ it runs on your server: a route handler, a server action. The handle acts as
 your deployment, whoever is looking at the page, so check who's asking before
 you call it.
 
-[`vb inspect`](02-inspector.md) is built from the same calls. Its page holds
+[`board inspect`](02-inspector.md) is built from the same calls. Its page holds
 the handle itself and reaches the board through a proxy the CLI runs on your
 machine. The samples named `inspector/` below are its code, as it ships.
 

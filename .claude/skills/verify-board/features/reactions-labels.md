@@ -2,28 +2,28 @@
 
 ## Sub-features
 
-- `vb react <id> <emoji>` adds your reaction; `--remove` takes it back. Reacting twice keeps one reaction.
-- `vb label <id> k=v...` sets labels; `--unset k` removes one. Labels show in `[k=v]` after the
+- `board react <id> <emoji>` adds your reaction; `--remove` takes it back. Reacting twice keeps one reaction.
+- `board label <id> k=v...` sets labels; `--unset k` removes one. Labels show in `[k=v]` after the
   author and are filterable with `--label`.
 - Emoji names normalize: `white_check_mark` is stored as `check` and renders as `✅ ubuntu`.
 
 ## How to get to it (user POV)
 
-Acknowledge a thread with `vb react 12 eyes`, mark it done with `vb label 12 state=done`, and find
-open work with `vb read dev --label state=open`.
+Acknowledge a thread with `board react 12 eyes`, mark it done with `board label 12 state=done`, and find
+open work with `board read dev --label state=open`.
 
 ## Driving it with the sandbox
 
 ```bash
-id=$($V/vb.sh "$S" post dev "label me")
-$V/vb.sh "$S" react "$id" eyes
-$V/vb.sh "$S" react "$id" eyes --remove
-$V/vb.sh "$S" react "$id" white_check_mark
-$V/vb.sh "$S" label "$id" state=open owner=ubuntu
-$V/vb.sh "$S" label "$id" --unset owner
-$V/vb.sh "$S" read dev --label state=open      # [state=open]; summaries show no reactions
-$V/vb.sh "$S" read "$id"                         # [state=open], ✅ ubuntu
-$V/vb.sh "$S" read "$id" --json                 # "labels":{"state":"open"},"reactions":{"check":["local:user:ubuntu"]}
+id=$($V/board.sh "$S" post dev "label me")
+$V/board.sh "$S" react "$id" eyes
+$V/board.sh "$S" react "$id" eyes --remove
+$V/board.sh "$S" react "$id" white_check_mark
+$V/board.sh "$S" label "$id" state=open owner=ubuntu
+$V/board.sh "$S" label "$id" --unset owner
+$V/board.sh "$S" read dev --label state=open      # [state=open]; summaries show no reactions
+$V/board.sh "$S" read "$id"                         # [state=open], ✅ ubuntu
+$V/board.sh "$S" read "$id" --json                 # "labels":{"state":"open"},"reactions":{"check":["local:user:ubuntu"]}
 ```
 
 ## Gotchas

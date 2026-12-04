@@ -55,7 +55,7 @@ const stored = <T>(key: string): T | undefined => {
   }
 }
 
-/** The profile `vb inspect` started as (`--as claude`), which the page is told beside its token. */
+/** The profile `board inspect` started as (`--as claude`), which the page is told beside its token. */
 const started: Profile | null = (() => {
   try {
     return JSON.parse(meta('inspect-profile') || 'null') as Profile | null

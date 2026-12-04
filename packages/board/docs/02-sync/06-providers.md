@@ -247,7 +247,7 @@ If storing fails, the webhook answers 500 so the platform retries.
 
 | Option | Default | Means |
 | --- | --- | --- |
-| `platform` | (required) | The platform's name, shown by `vb sources` and in author labels like `ada (desk)`. |
+| `platform` | (required) | The platform's name, shown by `board sources` and in author labels like `ada (desk)`. |
 | `canStartThreads` | `false` | A board root can start a thread in a mirrored channel. |
 | `singleReaction` | `false` | One reaction per person per message, as on WhatsApp. |
 | `uploadsFiles` | `false` | Files go to the platform with `uploadFiles`; otherwise each gets a line in the text. |
@@ -271,7 +271,7 @@ Each has a default that does nothing, or says the platform can't:
 | `mention(actor)` | A board mention of one of your users in the platform's native form, as sync posts |
 | `mentionById(id)` | The same for a user the board hasn't met, from their ID alone (`desk:user:7`). Return null unless the ID is all a mention needs, and for anything that isn't a user's ID |
 | `findByEmail(email)` | `@[ada@acme.com]` mentions, looked up as sync posts |
-| `locate(url)`, `url(thread, message)` | Links both ways: `vb read <link>` and `vb sync <id>`. See [Links](#links) |
+| `locate(url)`, `url(thread, message)` | Links both ways: `board read <link>` and `board sync <id>`. See [Links](#links) |
 
 `render(input)` builds the outgoing body when `deliver` gets no renderer;
 override it in a subclass.
@@ -296,9 +296,9 @@ override async url(thread: string, message: string) {
 - **`locate(url)`** reads a link as the platform's thread and message, or
   `message: null` for a link to a thread itself, and null for a link that
   isn't the platform's. It asks the platform nothing: the board looks the IDs
-  up in what it synced. `vb read <link>` and `board.linked(url)` use it.
+  up in what it synced. `board read <link>` and `board.linked(url)` use it.
 - **`url(thread, message)`** is the platform's link to one of its messages, or
-  null. `vb sync <id>` and `board.sync(id)` show it for each copy.
+  null. `board sync <id>` and `board.sync(id)` show it for each copy.
 
 A provider without them still syncs: its links just don't resolve, and its
 copies show their IDs. Slack reads permalinks and asks `chat.getPermalink` for

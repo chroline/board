@@ -65,7 +65,7 @@ async function setup() {
   return { project, env }
 }
 
-/** `vb serve` on a free port, resolved once it says where it's serving. */
+/** `board serve` on a free port, resolved once it says where it's serving. */
 function serveIn(cwd: string, env: NodeJS.ProcessEnv, flags = ['--no-inspect']) {
   const child = spawn(process.execPath, [CLI, 'serve', '--port', '0', ...flags], { cwd, env })
   running.push(child)
@@ -79,7 +79,7 @@ function serveIn(cwd: string, env: NodeJS.ProcessEnv, flags = ['--no-inspect']) 
       const found = /serving a local board at (\S+)/.exec(stdout)
       if (found && stdout.includes('\n', found.index)) resolve(found[1]!)
     })
-    void exited.then((code) => reject(new Error(`vb serve exited ${code}: ${stderr}`)))
+    void exited.then((code) => reject(new Error(`board serve exited ${code}: ${stderr}`)))
   })
   return { child, url, exited, output: () => stdout }
 }
@@ -107,7 +107,7 @@ function vb(cwd: string, env: NodeJS.ProcessEnv, args: string[]) {
   })
 }
 
-/** A request as a proxy in front of `vb serve` forwards it, with the headers it sends: fetch won't forge a `Host`. A `body` is posted as JSON. */
+/** A request as a proxy in front of `board serve` forwards it, with the headers it sends: fetch won't forge a `Host`. A `body` is posted as JSON. */
 function forwarded(to: string, path: string, headers: Record<string, string>, body?: unknown) {
   return new Promise<{ status: number; body: string }>((resolve, reject) => {
     const { hostname, port, pathname } = new URL(to)
@@ -150,7 +150,7 @@ async function tailscaleProxy(target: () => string, login: string | null) {
   return `127.0.0.1:${(proxy.address() as AddressInfo).port}`
 }
 
-describe('vb serve', () => {
+describe('board serve', () => {
   /** Who you are on a local board: this machine's user, as its local token names you. */
   const me = localHandle()
 
@@ -194,7 +194,7 @@ describe('vb serve', () => {
     expect(await second.exited).toBe(0)
   })
 
-  it('carries over the log and files an earlier vb serve kept in .board/board.db', async () => {
+  it('carries over the log and files an earlier board serve kept in .board/board.db', async () => {
     const { project, env } = await setup()
     await writeFile(join(project, 'shot.txt'), 'pixels')
     const first = serveIn(project, env)
@@ -203,7 +203,7 @@ describe('vb serve', () => {
     const [file] = JSON.parse(posted.stdout).message.attachments
     first.child.kill('SIGINT')
     expect(await first.exited).toBe(0)
-    // As an earlier vb serve left it: the log in board.db, the files in attachments/.
+    // As an earlier board serve left it: the log in board.db, the files in attachments/.
     const board = join(project, '.board')
     for (const suffix of ['', '-wal', '-shm']) if (existsSync(join(board, `local.db${suffix}`))) await rename(join(board, `local.db${suffix}`), join(board, `board.db${suffix}`))
     await rename(join(board, 'local'), join(board, 'attachments'))
@@ -451,7 +451,7 @@ describe('vb serve', () => {
       expect(await serving.exited).toBe(0)
     })
 
-    it('lets vb in from another machine with no token, and says so when no one is named', async () => {
+    it('lets board in from another machine with no token, and says so when no one is named', async () => {
       const { project, env } = await setup()
       // The proxy is up first, so the board can be told the name it serves it on.
       let board = ''
@@ -496,6 +496,6 @@ describe('vb serve', () => {
     const port = new URL(await first.url).port
     const second = await vb(project, env, ['serve', '--port', port, '--no-inspect'])
     expect(second.code).toBe(1)
-    expect(second.stderr).toBe(`error: Port ${port} is taken. Is a board already running there?\n\n  Pick another port:\n    vb serve --port <PORT>\n`)
+    expect(second.stderr).toBe(`error: Port ${port} is taken. Is a board already running there?\n\n  Pick another port:\n    board serve --port <PORT>\n`)
   })
 })

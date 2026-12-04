@@ -10,7 +10,7 @@ afterEach(async () => {
   await Promise.all(running.splice(0).map((board) => board.close()))
 })
 
-describe('vb serve on-ready', () => {
+describe('board serve on-ready', () => {
   it('runs the file when a task is created, and again for one already ready at startup', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'board-ready-'))
     const log = join(dir, 'ran')

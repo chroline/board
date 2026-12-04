@@ -483,7 +483,7 @@ function taskEvent(event: Extract<BoardEventView, { type: `task.${string}` }>): 
 }
 
 /**
- * Where a thread is synced, for `vb sync <id>`: a row a target, its sync key and where it is, then
+ * Where a thread is synced, for `board sync <id>`: a row a target, its sync key and where it is, then
  * the link to the message's copy there, or why it didn't reach it.
  */
 export function formatSynced(targets: SyncedView['targets']): string {
@@ -499,10 +499,10 @@ export function formatSynced(targets: SyncedView['targets']): string {
 }
 
 /**
- * A channel or thread read with `vb sources <key> read`: a header, then each message under its ID,
+ * A channel or thread read with `board sources <key> read`: a header, then each message under its ID,
  * with the target that reads its thread when it has replies.
  */
-export function formatSourceRead(key: string, read: SourceRead, now = Date.now(), cli = 'vb'): string {
+export function formatSourceRead(key: string, read: SourceRead, now = Date.now(), cli = 'board'): string {
   const where = `${key}:${read.channel}${read.name ? ` (#${read.name})` : ''}${read.thread ? `, thread ${read.thread}` : ''}`
   if (read.messages.length === 0) return `${where}\nno messages`
   const blocks = read.messages.map((message) => {
