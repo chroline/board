@@ -257,18 +257,26 @@ export function readyTaskId(event: BoardEventView): string | null {
   return message.id
 }
 
-/** Runs `file` once per ready task, with the task's ID, and `BOARD_URL` set. */
+/**
+ * Runs `file` each time a task is ready, with the task's ID, and `BOARD_URL` set. A task whose
+ * handler still runs isn't handed out again; once it exits, the task's next readying (a reopen, a
+ * release, a lease that ran out) runs it again.
+ */
 function readyDispatcher(file: string, boardUrl: string) {
-  const started = new Set<string>()
+  const running = new Set<string>()
   const run = (id: string) => {
-    if (!id || started.has(id)) return
-    started.add(id)
+    if (!id || running.has(id)) return
+    running.add(id)
     const child = spawn(process.execPath, [file, id], {
       detached: true,
       stdio: 'ignore',
       env: { ...process.env, BOARD_URL: boardUrl },
     })
-    child.on('error', (error) => console.error(`on-ready: couldn't run ${file}: ${error.message}`))
+    child.on('error', (error) => {
+      running.delete(id)
+      console.error(`on-ready: couldn't run ${file}: ${error.message}`)
+    })
+    child.on('exit', () => running.delete(id))
     child.unref()
   }
   const watcher: Watcher = {
