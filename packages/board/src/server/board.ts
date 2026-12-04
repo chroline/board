@@ -6,7 +6,7 @@ import { SYNC, type Backend, type BoardBinding, type Caller, type SelfCaller, ty
 import type { Middleware } from './middleware.ts'
 import { createPolicy, type Policy, type PolicyOptions, type Serving } from './policy.ts'
 import { createServe, type PlatformCaller, type Serve } from './serve.ts'
-import type { Watcher } from './watcher.ts'
+import type { Watcher, WatcherContext } from './watcher.ts'
 import { HttpError } from './errors.ts'
 import { canText, compileAccess, InvalidCan, parseCan, type Can } from './access.ts'
 import { formatProfileHeader } from '../contract/profile-header.ts'
@@ -31,6 +31,11 @@ export type BoardOptions = PolicyOptions & (BackendOptions | DefaultOptions) & (
   middleware?: readonly Middleware[]
   /** Tails the board runs for you, keyed by an id you choose: `{ triage: { tail: 'firehose', run } }`. */
   watch?: Record<string, Watcher>
+  /**
+   * Functions a task can attach by name when it is created. The board calls one when that task
+   * changes, in this process. A URL listener needs no registration: pass it on `tasks.create`.
+   */
+  listeners?: Record<string, (context: { event: WatcherContext['event'] }) => unknown>
   /**
    * Two-way sync, keyed by a name you choose: `{ slack: slack('slack/acme', channels({...})) }`. It
    * runs here, wherever the board lives: webhooks land at `<board>/webhooks/<key>`, and what the
@@ -446,6 +451,12 @@ export function createBoard(options: BoardOptions, runtime: Runtime): Board {
 
   const context: BoardContext = { options, backend, runtime, policy, state, ownUrl, clientAs, handleOf }
 
+  const LISTENER_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/
+  const listenerNames = (listeners: BoardOptions['listeners']) => {
+    const names = Object.keys(listeners ?? {})
+    for (const name of names) if (!LISTENER_NAME.test(name)) throw new Error(`listeners: ids use lowercase letters, numbers, - and _, got: ${name}`)
+    return names
+  }
   const subscriptions: Record<string, Subscription> = Object.fromEntries(
     Object.entries(watch).map(([id, watcher]) => [id, { kind: 'tail', tail: watcher.tail }]),
   )
@@ -457,6 +468,10 @@ export function createBoard(options: BoardOptions, runtime: Runtime): Board {
     team: options.team ?? null,
     ensure: options.ensure ?? true,
     subscriptions,
+    listenerNames: listenerNames(options.listeners),
+    notifyListener: async (name, event) => {
+      await options.listeners?.[name]?.({ event })
+    },
     run: async (id, event, meta) => (await server()).run(id, event, meta),
     receive: async (key, item, meta) => (await server()).receive(key, item, meta),
     pull: async () => (ownEntries.length > 0 ? (await server()).pull() : 0),

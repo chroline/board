@@ -18,7 +18,9 @@ import {
   RemoteWatcherId,
   CAN_MAX,
   storable,
+  TASK_LISTENERS_MAX,
   TASK_NEEDS_MAX,
+  TaskListener,
   TaskHoldKind,
   TaskNote,
 } from './schemas.ts'
@@ -151,7 +153,14 @@ export const boardEvents = {
      * The thread rooted at `id` is a task, and `by.principal` owns it. It waits while it has `needs`,
      * until `task.ready` says they've all completed; with none, it's ready.
      */
-    'task.created': z.object({ ...Task, needs: z.array(MessageId).max(TASK_NEEDS_MAX), for: ActorId.nullable(), by: Author }),
+    'task.created': z.object({
+      ...Task,
+      needs: z.array(MessageId).max(TASK_NEEDS_MAX),
+      for: ActorId.nullable(),
+      by: Author,
+      /** Whom to call when this task changes. Absent when it has none. */
+      listeners: z.array(TaskListener).max(TASK_LISTENERS_MAX).optional(),
+    }),
     /** Only actor `for` claims it now, or with null, anyone who may. */
     'task.assigned': z.object({ ...Task, for: ActorId.nullable(), by: Author }),
     /**

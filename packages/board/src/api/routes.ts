@@ -17,6 +17,8 @@ import {
   platformAvatar,
   storable,
   TASK_BATCH_MAX,
+  TASK_LISTENERS_MAX,
+  TaskListener,
   EDITED_HOLD,
   SentTaskHoldKind,
   SentTaskNote,
@@ -324,6 +326,8 @@ export const CreateTaskBody = z
     lease: Lease.optional(),
     ...ClaimToken,
     id: z.string().min(1).max(200).refine(storable, 'id has a NUL character or a lone surrogate').optional(),
+    /** Whom to call when this task changes. A name is a listener registered on the board that keeps it. */
+    listeners: z.array(TaskListener).max(TASK_LISTENERS_MAX).optional(),
   })
   .refine((body) => (body.channel === undefined) !== (body.re === undefined), {
     message: 'a task needs `channel` and `text` for a new thread, or `re` for a thread that\'s there',

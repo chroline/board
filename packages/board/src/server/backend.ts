@@ -96,6 +96,10 @@ export type BoardBinding = {
   ensure: boolean
   /** What runs on this board's events, by ID: this project's watchers, and sync's outbound at `SYNC` when it syncs. */
   subscriptions: Record<string, Subscription>
+  /** Names registered with `board({ listeners })`. A task may attach one of these when it is created. */
+  listenerNames: readonly string[]
+  /** Runs a named listener on one event of a task that attached it. A throw is retried. */
+  notifyListener(name: string, event: WatcherContext['event']): Promise<void>
   /**
    * Runs one subscription on an event. A throw is the backend's to retry; `attempt` counts tries
    * from 1, and sync gives up on a delivery, and says so, before the backend stops trying it.

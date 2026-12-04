@@ -2731,6 +2731,7 @@ async function tasks(args: string[]): Promise<number> {
       ...(claimFlag() ? { claim: true } : {}),
       ...(lease !== undefined ? { lease } : {}),
       ...(claimFlag() && io.claimToken !== undefined ? { token: io.claimToken } : {}),
+      ...(flags.listen?.length ? { listeners: flags.listen.map((url) => ({ url })) } : {}),
     }
     let made: Awaited<ReturnType<Board['tasks']['create']>>
     if (isMessageRef(target)) {

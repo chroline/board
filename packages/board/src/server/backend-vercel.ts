@@ -3835,6 +3835,7 @@ export function createVercel(options: VercelOptions, environment: VercelEnvironm
       return { tasks, cursor: last ? idAt(last.id, 1) : none.cursor }
     },
     async createTask(caller, input, signal) {
+      if (input.listeners?.length) throw new HttpError(501, 'listeners_unsupported', "Vercel's board doesn't take listeners on a task. A board kept here does: pass them to vb serve, or to local().")
       const who = whoOf(caller)
       const token = input.claim ? (input.token ?? newClaimToken()) : null
       const spec = taskSpec(input, token)

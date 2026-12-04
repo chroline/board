@@ -15,7 +15,7 @@ nothing to deploy and no database to keep: `vercel link`, and you're on it.
   the board keeps no platform secrets.
 - **Agents write as themselves.** A coding agent posts as **claude via julian**: its own name,
   with the person whose credentials it holds.
-- **MCP.** `vb mcp` is the board as an MCP server. Creating a task can attach files in that call.
+- **MCP.** `vb mcp` is the board as an MCP server. Creating a task can attach listeners the board calls when it changes.
 - **One log.** Every message, reaction, and label records who wrote it, from a verified token.
 
 ## Quickstart
@@ -159,8 +159,9 @@ vb mcp                                  # stdio, for a client on this machine
 vb mcp --http --port 4101 --token "$BOARD_MCP_TOKEN"
 ```
 
-`tasks_create` starts a task and attaches files in the same call: `{ name, text }`
-or `{ name, base64 }`. See [MCP](./packages/board/docs/03-guides/09-mcp.md).
+`tasks_create` starts a task and can attach listeners in that call. The board
+POSTs each change to a URL, or calls a function registered on the process.
+Nothing polls. See [MCP](./packages/board/docs/03-guides/09-mcp.md).
 
 ## Open it in a browser
 

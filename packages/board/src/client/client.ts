@@ -52,6 +52,7 @@ import { ACTORS_BY_ID_MAX } from '../api/routes.ts'
 import type { Actor } from '../contract/folds.ts'
 import type { Mentioned } from '../contract/mentions.ts'
 import { ATTACHMENT_BYTES_MAX, DIRECT_UPLOAD_BYTES_MAX, typeOf } from '../contract/files.ts'
+import type { TaskListener } from '../contract/schemas.ts'
 import type { Attachment } from '../contract/schemas.ts'
 import { normalizeEmoji } from '../contract/emoji.ts'
 import { parseSse } from './sse.ts'
@@ -182,6 +183,8 @@ export type TaskOptions = {
   claim?: boolean
   lease?: number
   token?: string
+  /** Whom to call when this task changes: a URL, or a name registered on the board that keeps it. */
+  listeners?: TaskListener[]
 }
 
 /** A new thread that's a task: its root's text, labels, `noSync`, `attachments`, and `id`, as a post takes them, and what makes it a task. */

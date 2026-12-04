@@ -28,6 +28,7 @@ import { createdBy, createSchedules, type Schedule } from './schedules.ts'
 import { createTasks, taskLimits } from './tasks.ts'
 import type { BoardStore, MessageFilter, ThreadPosition } from '../store/types.ts'
 import { compileWatcher, createWatchers, ID, registrantSession } from './watch.ts'
+import { checkListeners, listenerConsumer } from './listeners.ts'
 import { ack, pull, pullInbox, type QueueSession } from './registered.ts'
 import { createRegistry, storedPrincipal, type SyncEntrySpec } from './registry.ts'
 import { METHODS } from './routing.ts'
@@ -288,8 +289,20 @@ function build(options: A2Options, binding: BoardBinding) {
       })
     : undefined
 
-  // The tables, watchers, and sync each keep their own place in the board's log.
-  const consumers = [projection, watchers.boardConsumer, outbound].filter((consumer) => consumer !== undefined)
+  // Calls the listeners a task attached, on that task's events. Its own place in the log, so a
+  // listener that fails holds up neither the tables nor watchers.
+  const listeners = listenerConsumer({
+    notify: (name, event) => binding.notifyListener(name, event),
+    async view(event, signal) {
+      const [messages, { state: actors }] = await Promise.all([
+        loadBefore(reads, event, signal),
+        session.state(actorsReducer, { through: event.index - 1 }),
+      ])
+      return eventView(event, foldEvent(messages, actors, event).after, actors, OWN_CODE)
+    },
+  })
+  // The tables, watchers, sync, and listeners each keep their own place in the board's log.
+  const consumers = [projection, watchers.boardConsumer, outbound, listeners].filter((consumer) => consumer !== undefined)
   const server = createServer({
     contract: boardContract,
     store: log,
@@ -660,7 +673,8 @@ function build(options: A2Options, binding: BoardBinding) {
       taskLimits.lease(body.lease)
       const identity = await identityOf(caller)
       const { principal } = identity
-      const about = { needs: body.needs, for: body.for, claim: body.claim, lease: body.lease, token: body.token }
+      checkListeners(body.listeners, binding.listenerNames)
+      const about = { needs: body.needs, for: body.for, claim: body.claim, lease: body.lease, token: body.token, listeners: body.listeners }
       if (body.re !== undefined) return tasks.adopt(identity, messageAt(body.re), about)
       // A new thread, posted as any is: `post` where it lands, and `label` for the labels it carries.
       const proofs = await authorizePost(writes, principal.access, { channel: body.channel, labels: body.labels })

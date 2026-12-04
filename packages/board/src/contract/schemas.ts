@@ -14,6 +14,42 @@ export const RESERVED_LABEL_PREFIX = 'board.'
 export const TASK_LABEL = 'board.task'
 /** How many tasks one task waits for at most, in the log: the local board's limit, which a request's schema leaves to it. */
 export const TASK_NEEDS_MAX = 20
+/** How many listeners one task takes at most, attached when it is created. */
+export const TASK_LISTENERS_MAX = 5
+/** Task events a listener can ask for. With none named, it gets every one of these. */
+export const TASK_LISTENER_EVENTS = [
+  'task.created',
+  'task.assigned',
+  'task.needs_changed',
+  'task.ready',
+  'task.claimed',
+  'task.renewed',
+  'task.released',
+  'task.expired',
+  'task.completed',
+  'task.failed',
+  'task.blocked',
+  'task.unblocked',
+  'task.canceled',
+  'task.reopened',
+] as const
+const ListenerName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, 'a listener name uses lowercase letters, numbers, - and _')
+const ListenerEvents = z.array(z.enum(TASK_LISTENER_EVENTS)).max(TASK_LISTENER_EVENTS.length).optional()
+/** A listener attached to a task: a URL the board POSTs each event to, or a name registered on `board({ listeners })`. */
+export const TaskListener = z.union([
+  z.object({ url: z.string().max(2000).refine(isListenerUrl, 'a listener URL is http or https'), events: ListenerEvents }).strict(),
+  z.object({ name: ListenerName, events: ListenerEvents }).strict(),
+])
+export type TaskListener = z.infer<typeof TaskListener>
+
+function isListenerUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' || url.protocol === 'http:'
+  } catch {
+    return false
+  }
+}
 /**
  * How many tasks one batch makes at most, on any board. board() refuses more itself: every root goes
  * through its middleware before a backend sees one, so it takes no more than any backend makes. A
