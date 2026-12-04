@@ -3,107 +3,33 @@ import { board } from '../src/server/index.ts'
 import { a2 } from '../src/server/a2.ts'
 import type { GrantInput } from '../src/api/routes.ts'
 import { PERMISSIONS } from '../src/server/access.ts'
-import { caller, deploymentToken, OIDC_ISS, oidcToken, personToken, PROJECT_ID, testAuth, testBoard, workflowToken } from './harness.ts'
+import { caller, OIDC_ISS, oidcToken, repoToken, personToken, testAuth, testBoard, workflowToken } from './harness.ts'
 import { fakeQueue } from './queue.ts'
 
 const ALL = [...PERMISSIONS]
-const own = (environment: string) => deploymentToken('board', PROJECT_ID, environment)
 
 /** A board that keeps `grants`, set before any test request. */
 async function granting(...grants: GrantInput[]) {
   const board = testBoard()
-  // Without g2's every project on the team, so only these grants let one in.
-  await board.revokeGrant('g2')
   for (const grant of grants) await board.createGrant(grant)
   return board
 }
 
 afterEach(() => vi.restoreAllMocks())
 
-describe("the board's own project", () => {
-  afterEach(() => vi.unstubAllEnvs())
-  /** A board running in `environment`, as Vercel tells it; none outside Vercel. */
-  /** A board in `environment`, without g2: its own deployments get in by the board's defaults alone. */
-  const runningIn = async (environment: string | null, options: Parameters<typeof testBoard>[0] = {}) => {
-    vi.stubEnv('VERCEL_TARGET_ENV', '')
-    vi.stubEnv('VERCEL_ENV', environment ?? '')
-    const board = testBoard(options)
-    await board.revokeGrant('g2')
-    return board
-  }
-  const refusal = (here: string, environment: string) => ({
-    message: `this token can't use this board: it runs in ${here}, and its ${environment} deployments need a grant`,
-    hint: `Grant them: board grants create --project ${PROJECT_ID} --environment ${environment}`,
-  })
-
-  it('gives its people and its production everything on a production board', async () => {
-    const { fetch } = await runningIn('production')
-    expect((await caller(fetch, await personToken())('GET', '/me')).body.can).toEqual({ '*': ALL })
-    expect((await caller(fetch, await own('production'))('GET', '/me')).body.can).toEqual({ '*': ALL })
-  })
-
-  it('refuses its previews and custom environments on a production board unless a grant lets them in', async () => {
-    const { fetch } = await runningIn('production')
-    for (const environment of ['preview', 'staging']) {
-      const denied = await caller(fetch, await own(environment))('GET', '/me')
-      expect(denied).toMatchObject({ status: 403, body: { error: refusal('production', environment) } })
-    }
-  })
-
-  it('lets a preview board call itself, and refuses its production', async () => {
-    const { fetch } = await runningIn('preview')
-    expect((await caller(fetch, await own('preview'))('GET', '/me')).body.can).toEqual({ '*': ALL })
-    const denied = await caller(fetch, await own('production'))('GET', '/me')
-    expect(denied).toMatchObject({ status: 403, body: { error: refusal('preview', 'production') } })
-  })
-
-  it('knows a custom environment by its target, not as a preview', async () => {
-    vi.stubEnv('VERCEL_ENV', 'preview')
-    vi.stubEnv('VERCEL_TARGET_ENV', 'staging')
+describe("the board's people", () => {
+  it('gives them everything by the grant the board starts with', async () => {
     const board = testBoard()
-    await board.revokeGrant('g2')
-    const { fetch } = board
-    expect((await caller(fetch, await own('staging'))('GET', '/me')).body.can).toEqual({ '*': ALL })
-    const denied = await caller(fetch, await own('preview'))('GET', '/me')
-    expect(denied).toMatchObject({ status: 403, body: { error: refusal('staging', 'preview') } })
-  })
-
-  it('lets only its people in outside Vercel', async () => {
-    const { fetch } = await runningIn(null)
-    expect((await caller(fetch, await personToken())('GET', '/me')).body.can).toEqual({ '*': ALL })
-    const denied = await caller(fetch, await own('production'))('GET', '/me')
-    expect(denied).toMatchObject({ status: 403, body: { error: refusal('no Vercel environment', 'production') } })
-  })
-
-  it('lets in its other environments by a grant', async () => {
-    const board = await runningIn('production')
-    await board.createGrant({ principals: [{ kind: 'project', project: PROJECT_ID, environments: ['preview'] }], can: { 'dev/': ['read'] } })
-    const { fetch } = board
-    const preview = caller(fetch, await own('preview'))
-    const me = await preview('GET', '/me')
-    expect(me.body).toMatchObject({ principal: `vercel:project:${PROJECT_ID}:preview`, can: { 'dev/': ['read'] } })
-    const posted = await preview('POST', '/messages', { channel: 'dev', text: 'from a branch' })
-    expect(posted).toMatchObject({ status: 403, body: { error: { message: "this token can't post in dev" } } })
-    // Production keeps its default, since the grant names previews only.
-    expect((await caller(fetch, await own('production'))('GET', '/me')).body.can).toEqual({ '*': ALL })
-  })
-
-  it('never narrows its people, or its own deployments where it runs, by a grant', async () => {
-    const board = await runningIn('preview')
-    // Its claims match the board's previews and its people's development tokens alike.
-    await board.createGrant({ principals: [{ kind: 'project', project: PROJECT_ID, environments: ['preview', 'development'] }], can: { 'dev/': ['read', 'post'] } })
-    expect((await caller(board.fetch, await own('preview'))('GET', '/me')).body.can).toEqual({ '*': ALL })
-    // A person is a person, whatever the grants say.
     expect((await caller(board.fetch, await personToken())('GET', '/me')).body.can).toEqual({ '*': ALL })
   })
 })
 
 describe('what a grant lets in', () => {
-  const marketing = { principals: [{ kind: 'project', project: 'prj_marketing', environments: ['production'] }], can: { 'feedback/': ['post'] } } satisfies GrantInput
+  const marketing = { principals: [{ kind: 'github', repository: 'acme/marketing' }], can: { 'feedback/': ['post'] } } satisfies GrantInput
 
-  it('lets another project post in its own channels and nowhere else', async () => {
+  it('lets another repository post in its own channels and nowhere else', async () => {
     const { fetch } = await granting(marketing)
-    const front = caller(fetch, await deploymentToken())
+    const front = caller(fetch, await repoToken())
     expect((await front('POST', '/messages', { channel: 'feedback/front', text: 'checkout is slow' })).status).toBe(201)
     const elsewhere = await front('POST', '/messages', { channel: 'dev', text: 'hi' })
     expect(elsewhere).toMatchObject({ status: 403, body: { error: { message: "this token can't post in dev" } } })
@@ -112,27 +38,22 @@ describe('what a grant lets in', () => {
 
   it('checks a new thread’s sync targets in its channel', async () => {
     const { fetch } = await granting(marketing)
-    const denied = await caller(fetch, await deploymentToken())('POST', '/messages', { channel: 'feedback', text: 'hi', sync: ['slack:#x'] })
+    const denied = await caller(fetch, await repoToken())('POST', '/messages', { channel: 'feedback', text: 'hi', sync: ['slack:#x'] })
     expect(denied).toMatchObject({ status: 403, body: { error: { message: "this token can't sync in feedback" } } })
   })
 
   it('says which grant would let in a token none matches', async () => {
     const { fetch } = await granting(
       { principals: [{ kind: 'github', repository: 'other/repo' }], can: { '*': 'all' } },
-      { principals: [{ kind: 'project', project: 'prj_docs', environments: ['production'] }], can: { '*': 'all' } },
+      { principals: [{ kind: 'github', repository: 'acme/docs' }], can: { '*': 'all' } },
     )
     expect(await caller(fetch, await workflowToken())('GET', '/me')).toMatchObject({
       status: 403,
       body: { error: { message: "this token can't use this board: no grant lets in acme/web", hint: 'Grant it: board grants create --github acme/web' } },
     })
-    expect(await caller(fetch, await deploymentToken())('GET', '/me')).toMatchObject({
+    expect(await caller(fetch, await repoToken())('GET', '/me')).toMatchObject({
       status: 403,
-      body: {
-        error: {
-          message: "this token can't use this board: no grant lets in project prj_marketing in production",
-          hint: 'Grant it: board grants create --project prj_marketing --environment production',
-        },
-      },
+      body: { error: { message: "this token can't use this board: no grant lets in acme/marketing", hint: 'Grant it: board grants create --github acme/marketing' } },
     })
   })
 

@@ -72,20 +72,12 @@ export function principalName(principal: PrincipalView): string {
   switch (principal.kind) {
     case 'user':
       return principal.email ?? principal.userId
-    case 'project':
-      return `${principal.name ?? principal.projectId} (${principal.environments.join(', ')})`
     case 'github':
       return [principal.repository, principal.workflow, principal.branch, principal.event].filter(Boolean).join(' · ')
     case 'oidc':
       return `${principal.issuer} ${Object.entries(principal.claims).map(([name, value]) => `${name}=${[value].flat().join('|')}`).join(' ')}`.trim()
-    case 'app':
-      return principal.name ?? principal.clientId
     case 'all-users':
       return 'every user'
-    case 'all-projects':
-      return `every project (${principal.environments.join(', ')})`
-    case 'all-apps':
-      return 'every app'
     case 'everyone':
       return 'everyone'
   }
@@ -160,18 +152,17 @@ export const timingWords = (later: ScheduleTiming): string =>
     .join(', ')
 
 /**
- * Which board a page is on, in two lines: its name and its host where it has a name (a team's
- * board in Vercel's API), else its host and where on it. Before its discovery answers, just `board`.
+ * Which board a page is on, in two lines: its host and where on it. Before its discovery answers,
+ * just `board`.
  */
-export function boardWords(discovery: Pick<Discovery, 'url' | 'name'> | null): { name: string; at: string | null } {
+export function boardWords(discovery: Pick<Discovery, 'url'> | null): { name: string; at: string | null } {
   if (!discovery) return { name: 'board', at: null }
   let url: URL
   try {
     url = new URL(discovery.url)
   } catch {
-    return { name: discovery.name ?? discovery.url, at: null }
+    return { name: discovery.url, at: null }
   }
-  if (discovery.name) return { name: discovery.name, at: url.host }
   const path = url.pathname.replace(/\/+$/, '')
   return { name: url.host, at: path || null }
 }

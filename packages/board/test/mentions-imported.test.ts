@@ -4,7 +4,7 @@ import { createSlackAdapter } from '@chat-adapter/slack'
 import type { Can } from '../src/access/index.ts'
 import { slack } from '../src/sync/slack.ts'
 import { channels } from '../src/sync/fn.ts'
-import { BOARD_URL, caller, deploymentToken, personToken, testBoard } from './harness.ts'
+import { BOARD_URL, caller, repositoryId, repoToken, personToken, testBoard } from './harness.ts'
 
 type Kept = { id: string; text: string; by: { actor: string } }
 type Known = { id: string; handle: string; name: string; kind: string; platform?: string }
@@ -127,13 +127,13 @@ describe("a mention that comes in from Slack, on the board's own sync", () => {
 
 describe('a mention that comes in through a sync elsewhere', () => {
   /** The support project, which runs its own Slack sync and imports through the team's board. */
-  const SUPPORT = 'vercel:project:prj_support:production'
+  const SUPPORT = `github:repo:${repositoryId('acme/support')}`
   async function team() {
     const board = testBoard()
     const can = { '*': 'all' } as unknown as Can
-    for (const one of await board.grants()) if (one.id === 'g2') await board.revokeGrant('g2')
-    await board.createGrant({ principals: [{ kind: 'project', project: 'prj_support', environments: ['production'] }], can: can as never })
-    const support = caller(board.fetch, await deploymentToken('support', 'prj_support', 'production'))
+
+    await board.createGrant({ principals: [{ kind: 'github', repository: 'acme/support' }], can: can as never })
+    const support = caller(board.fetch, await repoToken('acme/support'))
     expect((await support('POST', '/watchers', { watch: {}, sync: [{ key: 'slack', platform: 'slack' }] })).status).toBe(200)
     return { support, julian: await julianOn(board.fetch) }
   }
@@ -144,8 +144,8 @@ describe('a mention that comes in through a sync elsewhere', () => {
     expect((await support('POST', '/sync/imports', imported('cc @[slack:user:U_GRACE]', [GRACE]))).status).toBe(200)
     expect((await read(julian, 'firehose')).map((kept) => [kept.text, kept.by.actor])).toEqual([[`cc @[${SUPPORT}+slack:user:U_GRACE]`, `${SUPPORT}+slack:user:U_ADA`]])
     const known = Object.fromEntries((await actors(julian)).map((actor) => [actor.id, [actor.handle, actor.name]]))
-    expect(known[`${SUPPORT}+slack:user:U_ADA`]).toEqual(['support/ada', 'Ada'])
-    expect(known[`${SUPPORT}+slack:user:U_GRACE`]).toEqual(['support/grace', 'Grace Hopper'])
+    expect(known[`${SUPPORT}+slack:user:U_ADA`]).toEqual(['acme/support/ada', 'Ada'])
+    expect(known[`${SUPPORT}+slack:user:U_GRACE`]).toEqual(['acme/support/grace', 'Grace Hopper'])
     // He writes: the message is by the actor the mention named.
     expect((await support('POST', '/sync/imports', { op: 'post', author: GRACE, from: 'slack', channel: 'firehose', text: 'here' })).status).toBe(200)
     expect((await read(julian, 'firehose')).at(-1)?.by.actor).toBe(`${SUPPORT}+slack:user:U_GRACE`)
@@ -168,7 +168,7 @@ describe('a mention that comes in through a sync elsewhere', () => {
     // Grace writes first, as his own message names him; then a mention of him says otherwise.
     expect((await support('POST', '/sync/imports', { op: 'post', author: GRACE, from: 'slack', channel: 'firehose', text: 'here' })).status).toBe(200)
     expect((await support('POST', '/sync/imports', imported('cc @[slack:user:U_GRACE]', [{ ...GRACE, handle: 'someone', name: 'Someone Else' }]))).status).toBe(200)
-    expect((await actors(julian)).find((actor) => actor.id === `${SUPPORT}+slack:user:U_GRACE`)).toMatchObject({ handle: 'support/grace', name: 'Grace Hopper' })
+    expect((await actors(julian)).find((actor) => actor.id === `${SUPPORT}+slack:user:U_GRACE`)).toMatchObject({ handle: 'acme/support/grace', name: 'Grace Hopper' })
   })
 
   it('keeps a mention as it came where the name the board gives it would outgrow a message, and still meets them', async () => {
@@ -182,8 +182,8 @@ describe('a mention that comes in through a sync elsewhere', () => {
 
   it("refuses to introduce anyone who isn't a user of the key it came through", async () => {
     const { support, julian } = await team()
-    const foreign = { ...GRACE, id: 'vercel:user:julian' }
-    const refused = await support('POST', '/sync/imports', imported('cc @[vercel:user:julian]', [foreign]))
+    const foreign = { ...GRACE, id: 'local:user:julian' }
+    const refused = await support('POST', '/sync/imports', imported('cc @[local:user:julian]', [foreign]))
     expect([refused.status, await read(julian, 'firehose')]).toEqual([403, []])
   })
 })

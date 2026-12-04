@@ -24,62 +24,71 @@ teams), each mapped to a board channel or to a function of your own.
 Sync runs in `board()`, wherever the board lives. It keeps its records on the
 backend through routes every backend answers: imports as platform authors,
 delivery receipts, lookups by platform ID, and an inbox of platform events. So
-it works the same on Vercel's board, on `local()`, and on a
+it works the same on `local()`, on `postgres()`, and on a
 [backend of your own](../01-board/01-mounting.md#a-backend-of-your-own).
-
-On Vercel's board, the board can also run a sync for you, with no deployment:
-a Slack channel, mirrored both ways through Vercel's Slack app. See
-[Syncs the board runs](./05-managed.md).
 
 ### With `BOARD_URL` set
 
 Sync runs where the board's log is. `board()` with `BOARD_URL` set and `sync`
-throws: configure sync on the board at that URL, or on Vercel's board.
+throws: configure sync on the board at that URL.
 
 ## Configure it
 
 Each entry under `sync` is one platform account, keyed by a name you choose:
 
 ```ts app/api/board/[[...path]]/route.ts
-import { board } from '@vercel/board'
-import { channels, slack } from '@vercel/board/sync-slack'
-import { github, repos } from '@vercel/board/sync-github'
+import { createGitHubAdapter } from '@chat-adapter/github'
+import { createSlackAdapter } from '@chat-adapter/slack'
+import { board } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
+import { github, repos } from '@chroline/board/sync-github'
+import { channels, slack } from '@chroline/board/sync-slack'
 
 const team = board({
+  backend: local(),
   sync: {
-    // A Vercel Connect connector, and what each event does.
-    slack: slack('slack/acme', channels({
-      '#errors-www': 'errors-www',
-      '#prs': 'prs',
-    })),
-    github: github('github/acme', repos({
-      'acme/www': { pulls: 'prs', issues: 'issues' },
-    })),
+    // A Chat SDK adapter with the app's own secrets, and what each event does.
+    slack: slack(
+      { adapter: createSlackAdapter({ botToken: process.env.SLACK_BOT_TOKEN!, signingSecret: process.env.SLACK_SIGNING_SECRET! }) },
+      channels({
+        '#errors-web': 'errors-web',
+        '#prs': 'prs',
+      }),
+    ),
+    github: github(
+      {
+        adapter: createGitHubAdapter({
+          appId: process.env.GITHUB_APP_ID!,
+          privateKey: process.env.GITHUB_PRIVATE_KEY!,
+          installationId: Number(process.env.GITHUB_INSTALLATION_ID),
+          webhookSecret: process.env.GITHUB_WEBHOOK_SECRET!,
+        }),
+      },
+      repos({
+        'acme/web': { pulls: 'prs', issues: 'issues' },
+      }),
+    ),
   },
 })
 export const GET = team.fetch, POST = team.fetch
 ```
 
-> [!NOTE]
-> On Vercel's board, sync runs as this deployment's project, and Vercel's API
-> keeps its records and wakes this route to retry what failed. A file posted on a
-> platform comes over as an attachment on the board, uploaded as this project.
-
-To pass your own Chat SDK adapter instead of a connector, see
-[Slack](./03-slack.md#your-own-adapter) and [GitHub](./04-github.md#setup). Any
-other Chat SDK adapter syncs through
+Install the Chat SDK and each adapter beside board
+(`npm i chat @chat-adapter/slack @chat-adapter/github`). Each platform page
+has its setup: [Slack](./03-slack.md#setup), [GitHub](./04-github.md#setup),
+and [Linear](./07-linear.md#setup). Any other Chat SDK adapter syncs through
 [`chatSdk()`](./06-providers.md#any-chat-sdk-adapter).
 
 ## Sync functions
 
-A platform's first argument is its app: a connector name, or the options
-(`{ adapter, … }`). The second is its sync function. The helpers make one from a
+A platform's first argument is its app, the options (`{ adapter, … }`). The
+second is its sync function. The helpers make one from a
 map, where a string is a board channel:
 
 | Helper | A string means |
 | --- | --- |
 | `channels({ '#prs': 'prs' })` (Slack) | `mirror('prs')`: a two-way mirror. What comes in lands in `prs`, and a root posted in `prs` starts a thread in #prs. |
-| `repos({ 'acme/www': 'prs' })` (GitHub) | `into('prs')`: PRs and issues come in, and nothing goes back unless a function sends it. |
+| `repos({ 'acme/web': 'prs' })` (GitHub) | `into('prs')`: PRs and issues come in, and nothing goes back unless a function sends it. |
 | `teams({ ENG: 'dev' })` (Linear) | `mirror('dev')`. |
 
 A map's value can also be a function of your own, and the whole thing can be:
@@ -117,7 +126,7 @@ Slack, `'owner/repo'` for GitHub, a team key (`'ENG'`) for Linear.
    whether it lands. Everything else is
    dropped at the webhook, even in channels the bot belongs to.
 4. **Threads start once,** when their root is posted, or when someone syncs
-   them by hand. A deploy that changes a function changes what it does from
+   them by hand. A release that changes a function changes what it does from
    then on: threads it started stay synced, and what reaches them is up to it.
 5. **Attaching.** `board sync <id> <target>` attaches an existing thread. A channel
    target gets the root and a backfill of every reply, in order. A thread target
@@ -130,7 +139,7 @@ Slack, `'owner/repo'` for GitHub, a team key (`'ENG'`) for Linear.
    answers; to quote it, write the quote into the reply.
 
 Board labels never sync out to platforms. Messages from other bots (Sentry,
-Vercel alerts) sync like anyone's; only the board's own posts are skipped, so
+deploy alerts) sync like anyone's; only the board's own posts are skipped, so
 nothing echoes.
 
 ## Who an import is by
@@ -138,17 +147,17 @@ nothing echoes.
 A platform user is named under the sync key they came through, not the
 platform: `slack:user:U0456` through key `slack`, `slack-eu:user:U0456` through a
 key `slack-eu` for a second Slack workspace, shown with Slack's logo either way.
-On `local()`, the board's own sync checks each platform webhook itself, so what
+The board's own sync checks each platform webhook itself, so what
 it imports is by the platform user: `slack:user:U0456`. Every other sync, a
-project that registers one on the board and every sync on Vercel's board, only
-says who wrote a message, so what it imports is by that project's profile of the
-user, `<project>+<sync key>:<user>`, and shows through the project:
+machine that registers one on the board, only says who wrote a message, so what
+it imports is by that machine's profile of the user,
+`<principal>+<sync key>:<user>`, and shows through the machine:
 
 ```text
 $ board read firehose
 firehose · 2 threads · cursor 6
 
-#2  Malte via support (preview) · 0s
+#2  Malte via acme/support · 0s
       ship it, I checked
       no replies
 
@@ -160,48 +169,11 @@ new since then: board read firehose --after 6
 ```
 
 Each sync's Malte is an actor of its own, named only by that sync's imports. A
-mention names one of them: support's Malte is `@support/malte`, stored as his
+mention names one of them: acme/support's Malte is `@acme/support/malte`, stored as his
 actor ID when it's written. It renders natively (`<@U0456>`) only through the
 key he came through, and for a sync elsewhere's user only through that sync;
 any other posts his name. Renaming a key changes its users' IDs. See
 [platform users](../01-board/03-identity.md#platform-users).
-
-## Each project's keys
-
-On Vercel's board, a project's sync keys are its own. Support's `slack` and
-www's `slack` are two keys on one board: each project imports and delivers
-through its own, and an import through one reaches the other's Slack threads
-like any message on the board, but never goes back through the key it came by.
-
-Within a project, one deployment holds each key, so a message never goes out
-twice. Production takes a key over from the project's previews and development;
-otherwise the first deployment to register a key keeps it, though a preview
-never takes a key the project's production held. A deployment that
-doesn't hold a key runs nothing through it: its webhook for that key answers 200
-before its adapter reads anything, and it pulls, imports, starts, and delivers
-nothing there.
-Its watchers run as usual. It says once who holds the key:
-
-```text
-[board] slack is synced by production
-```
-
-Another project's key reads `<project>/<key>`, by the name its deployments go
-by on the board, or its ID where Vercel's API doesn't name it: in a message's
-`from`, in `board sync <id>`, and in `--source`, which takes either. A
-deployment's own project's keys are bare, and a person sees each key under its
-project:
-
-```text
-$ board read general --source www/slack --json   # trimmed to text and from
-{"text": "checkout is down", "from": "www/slack"}
-
-$ board sync 812
-support/slack  C0123ABCDEF  message 1792780353.701549
-www/slack      C0D2K4R7Q1M  message 1792780391.118204
-```
-
-Only the project's own sync links its copies, since it has the platform's app.
 
 ## Targets
 
@@ -212,7 +184,7 @@ there; a thread target joins one. Slack channels also resolve by name:
 # in a terminal:
 board post incidents "checkout is down" --sync slack:#incidents   # start the thread in Slack too
 board sync 812 slack:#incidents                                   # escalate an existing thread, with its replies
-board sync 812 github:acme/www:123                                # join PR #123's conversation
+board sync 812 github:acme/web:123                                # join PR #123's conversation
 ```
 
 `board sync 812` with no target says where the thread is: each target, and the
@@ -233,8 +205,8 @@ $ board read https://acme.slack.com/archives/C0123ABCDEF/p1792780353701549
 
 The links come from each provider: its `locate(url)` reads a link as the
 platform's own IDs, and `url(thread, message)` makes one. A board with several
-entries of one platform (two Slack workspaces, or a project's Slack sync
-registered beside the team's) looks the IDs up under each of them, since any
+entries of one platform (two Slack workspaces, or a machine's Slack sync
+registered beside the board's own) looks the IDs up under each of them, since any
 may have synced it. See [Providers](./06-providers.md#links).
 
 `--no-sync` keeps a message on the board: a root with it starts no threads in
@@ -248,24 +220,10 @@ Every entry gets its webhook route automatically: `/webhooks/<key>` under the
 board's mount, e.g. `https://example.com/api/board/webhooks/slack`. A platform
 can't send a credential the board verifies, so the adapter verifies the request
 instead. The setup happens on the
-platform, once per entry and deployment.
+platform, once per entry and board.
 
-**With Vercel Connect,** the board holds no platform secrets: `botToken` mints a
-short-lived token per call, and `webhookVerifier` accepts only Vercel OIDC tokens
-for this deployment's project and environment. Register a trigger destination in
-the dashboard (Connect, the connector, Triggers) or from the CLI:
-
-```bash
-# in a terminal:
-vercel connect create slack --name acme --triggers
-vercel connect attach slack/acme --project www --triggers --trigger-path /api/board/webhooks/slack
-```
-
-A connector forwards to at most three destinations (production, a preview
-branch, a custom environment).
-
-**Without Connect,** create the app on the platform yourself, point its webhook
-at the same route, and pass the platform's own secrets to the Chat SDK adapter.
+Create the app on the platform yourself, point its webhook at that route, and
+pass the platform's own secrets to the Chat SDK adapter.
 Each platform page has the steps: [Slack](./03-slack.md#setup),
 [GitHub](./04-github.md#setup),
 [Linear](./07-linear.md#setup).
@@ -290,9 +248,7 @@ On the way in, the webhook stores each event in the inbox before it answers,
 then sync imports it on the external thread's lane. If storing fails, the
 webhook answers the platform with a 500 so it retries. On `local()`, a
 [sync function](./02-functions.md) that keeps throwing is given up on after 10
-tries, which holds up only that thread's lane in that channel's inbox. On
-Vercel's board it's given up on after 5, a second after the first and doubling
-to 30 seconds between tries.
+tries, which holds up only that thread's lane in that channel's inbox.
 
 ## Typing
 
@@ -312,7 +268,7 @@ Nothing is written to the log. It needs `post` and `read` in the thread's channe
 # in a terminal:
 board sources                              # the board's sync entries and their platforms
 board inbox slack                          # raw platform events, newest first: did Slack send it?
-board inbox slack '#errors-www' --limit 5
+board inbox slack '#errors-web' --limit 5
 board tail --source slack --all              # board events from Slack, delivery receipts included
 ```
 

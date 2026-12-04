@@ -145,7 +145,7 @@ export function fakePlatform(name: string, extend: (adapter: Adapter) => void = 
 }
 
 
-/** Gives the fake Slack adapter a Web API client, optionally behind an async bot token as with Vercel Connect. */
+/** Gives the fake Slack adapter a Web API client, optionally behind an async bot token. */
 export function withSlackClient(client: unknown, asyncToken: boolean) {
   return (adapter: Adapter) => {
     if (!asyncToken) return void Object.assign(adapter, { webClient: client })

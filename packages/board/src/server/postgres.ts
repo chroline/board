@@ -1,4 +1,4 @@
-// A board on Postgres, which `@vercel/board/backend-postgres` exports: on the board's log and its
+// A board on Postgres, which `@chroline/board/backend-postgres` exports: on the board's log and its
 // engine, as `local()` is, with its log, tables, and files in one database.
 import pg from 'pg'
 import { a2 } from './a2.ts'
@@ -7,15 +7,15 @@ import type { BlobStore } from './blob.ts'
 import { HttpError } from './errors.ts'
 import { METHODS } from './routing.ts'
 import { localScheduler } from '../scheduler/local.ts'
-import { attachScheduler, engineScheduler, type Scheduler } from '../scheduler/vercel.ts'
+import { attachScheduler, engineScheduler, type Scheduler } from '../scheduler/queue.ts'
 import { appliedVersion, checkSchema, migrateSchema, ROLE_NEEDS, SCHEMA_FILE, TablesNotConfiguredError, type PgPool } from '../store/postgres-db.ts'
 import { POSTGRES_SCHEMA } from '../store/postgres-schema.generated.ts'
 import { postgresStore } from '../store/postgres.ts'
 
 export type PostgresOptions = {
   /**
-   * The database, as a connection string: `DATABASE_URL`, or else `POSTGRES_URL`, by default, which
-   * a Postgres database connected to a Vercel project sets. Leave it out when you pass `pool`.
+   * The database, as a connection string: `DATABASE_URL`, or else `POSTGRES_URL`, by default.
+   * Leave it out when you pass `pool`.
    */
   connectionString?: string
   /** A `pg` Pool you made, for a password from a callback, say. The board uses it and leaves it open. */
@@ -24,8 +24,8 @@ export type PostgresOptions = {
   max?: number
   /**
    * What runs the board's timers: scheduled messages, leases running out, and watchers' and sync's
-   * retries. `vercelQueues()` from `@vercel/board/backend-postgres/scheduler-vercel`, mounted as
-   * `POST` in a route of its own. Default: timers in this process.
+   * retries: a queue's `Scheduler`, mounted as `POST` in a route of its own. Default: timers in
+   * this process.
    */
   scheduler?: Scheduler
   /**
@@ -35,9 +35,8 @@ export type PostgresOptions = {
    */
   autoMigrate?: boolean
   /**
-   * Where attachments' bytes live: `vercelBlob()` from `@vercel/board/backend-postgres/blob-vercel`,
-   * or any `BlobStore`. A store that signs
-   * uploads (`uploadUrl` and `head`) takes files up to 100 MB; one that doesn't, up to 4 MB.
+   * Where attachments' bytes live: any `BlobStore`. A store that signs uploads (`uploadUrl` and
+   * `head`) takes files up to 100 MB; one that doesn't, up to 4 MB.
    */
   blob: BlobStore
 }
@@ -120,7 +119,7 @@ export function postgres(options: PostgresOptions): PostgresBackend {
       }
       const store = postgresStore(pool)
       // Timers in this process, unless it's given a scheduler: what came due while no instance ran, the
-      // next one on Vercel catches up on.
+      // next one to start catches up on.
       const own = options.scheduler ? null : localScheduler()
       const backend = a2({ store, scheduler: own ?? engineScheduler(options.scheduler!), blob: options.blob })
       backend.bind(bound)
@@ -160,7 +159,7 @@ export function postgres(options: PostgresOptions): PostgresBackend {
   return {
     ...methods,
     routes: [],
-    // The board lives here: board() lets its people and own deployments in by default.
+    // The board lives here: board() lets its people in by default, and whoever its grants name.
     keeps: true,
     trust: {
       grants: () => asked((board) => board.trust.grants()),

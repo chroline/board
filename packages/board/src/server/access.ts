@@ -22,8 +22,7 @@ export class InvalidCan extends Error {
 export type Permission = (typeof PERMISSIONS)[number]
 
 /**
- * One hop of implication, kept as data like Vercel's git broker
- * (`ACTION_IMPLICATIONS`). Each verb that addresses a message by ID implies
+ * One hop of implication, kept as data. Each verb that addresses a message by ID implies
  * `read`, so none of them is a blind existence oracle. `post` implies nothing:
  * write-only is `['post']`.
  */
@@ -294,8 +293,8 @@ export function writtenCan(can: unknown, max = 64): WrittenCan {
 export const patternsOf = (can: WrittenCan): ChannelPattern[] => Object.keys(can)
 
 /**
- * How close a grant's principal is to a caller: one named principal (a user, a project, a
- * repository's workflows, an issuer's claims), a group of them (`all-users`, `all-projects`), or
+ * How close a grant's principal is to a caller: one named principal (a user, a repository's
+ * workflows, an issuer's claims), a group of them (`all-users`), or
  * `everyone`. The closest decides where grants name the same pattern.
  */
 export const LEVELS = ['principal', 'group', 'everyone'] as const
@@ -512,8 +511,8 @@ const isUnder = (other: string, pattern: string) =>
  *   do once the change has landed, so a caller that says to go ahead is let through.
  *
  * It looks only at the spots where access can change: the grants' patterns, the `everyone`
- * grants', and the caller's own, from `summary()`. It does no I/O, so a board and Vercel's API run
- * the same rule.
+ * grants', and the caller's own, from `summary()`. It does no I/O, so every board runs the same
+ * rule.
  */
 export function checkGrantChange(change: GrantChange): GrantChangeRefusal | null {
   if (change.owner) return null

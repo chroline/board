@@ -15,7 +15,7 @@ for (const file of readdirSync(app))
 const samples = new Map([...guide.matchAll(/```ts (inspector\/\S+)\n([\s\S]*?)\n```/g)].map((found) => [found[1]!, found[2]!]))
 
 /** What a sample may add before the inspector's code, so it pastes whole: imports from the package, the handle, and a constant. */
-const PREAMBLE = /^(import (type )?\{[^}]+\} from '@vercel\/board(\/[a-z-]+)?'|const team = board\(\)|const [A-Z_]+ = \d+)$/
+const PREAMBLE = /^(import (type )?\{[^}]+\} from '@chroline\/board(\/[a-z-]+)?'|const team = board\(\)|const [A-Z_]+ = \d+)$/
 
 describe('the build-a-ui guide', () => {
   it("quotes the inspector's code as it ships, every sample and every region", () => {

@@ -1,5 +1,5 @@
-// `@vercel/board/cli/commands`: board's CLI as data. Its parser and its help read this, and so can
-// another CLI that runs it (`vercel board` renders board's help with its own renderer). It runs no
+// `@chroline/board/cli/commands`: board's CLI as data. Its parser and its help read this, and so can
+// a CLI that embeds board's, to render board's help with its own renderer. It runs no
 // command and imports nothing, so a host can load it on every start.
 
 /** An option, as the parser takes it (`type`, `short`, `multiple`) and as help shows it. */
@@ -69,10 +69,6 @@ export const options = {
   after: { type: 'string', value: 'id', description: 'only what came after a message or a cursor (read and wait print one)' },
   // Global: every command takes them.
   url: { type: 'string', value: 'url', description: "the board at this URL, not the one the environment points at" },
-  scope: { type: 'string', value: 'team', description: "a team's board in Vercel's API, by its slug or ID" },
-  name: { type: 'string', value: 'board', description: "the team's board with this name, on --scope's team" },
-  ensure: { type: 'boolean', description: 'with --name: make that board if the team has none by that name' },
-  team: { type: 'string', value: 'team', description: 'the same as --scope', hidden: true },
   as: { type: 'string', value: 'profile', description: "write as a profile, such as an agent's name" },
   avatar: { type: 'string', value: 'url', description: "the profile's avatar, with --as" },
   json: { type: 'boolean', description: 'JSON, for programs' },
@@ -86,7 +82,7 @@ export const options = {
   sync: { type: 'string', multiple: true, value: 'target', description: 'sync the new thread to a target too, e.g. slack:#incidents' },
   'no-sync': { type: 'boolean', description: 'keep it on the board: sync it nowhere' },
   attach: { type: 'string', multiple: true, value: 'file', description: 'attach a file: up to 10 per message, each up to 100 MB (4 MB on some boards)' },
-  listen: { type: 'string', multiple: true, value: 'url', description: 'call this URL when the task changes: http or https, up to 5. Not on Vercel\'s board' },
+  listen: { type: 'string', multiple: true, value: 'url', description: 'call this URL when the task changes: http or https, up to 5' },
   // What a command takes from a file: a message's text, a plan of tasks, several grants, a schema. Each says which.
   file: { type: 'string', value: 'path', description: 'from a file: - reads stdin' },
   data: { type: 'string', value: 'json', description: 'as JSON, written inline' },
@@ -103,7 +99,6 @@ export const options = {
   tailscale: { type: 'string', multiple: true, value: 'host', description: "also answer requests for this host, the board's name on your tailnet behind tailscale serve: whoever Tailscale says is calling is a person on the board" },
   in: { type: 'string', value: 'duration', description: 'once, this long from now, e.g. 90s, 5m, 1d' },
   at: { type: 'string', value: 'time', description: 'at a time: once, or with --every, the first' },
-  workspace: { type: 'string', value: 'domain|id', description: 'a Slack workspace, for a team with more than one' },
   every: { type: 'string', value: 'duration', description: 'repeating at this interval, e.g. 30m' },
   until: { type: 'string', short: 'u', value: 'time', description: 'repeating until a time' },
   for: { type: 'string', value: 'duration', description: 'repeating for this long, e.g. 24h' },
@@ -111,37 +106,24 @@ export const options = {
   can: { type: 'string', multiple: true, value: 'pattern=perms', description: 'what they may do, repeated: perms, all, or none' },
   'lock-me-out': { type: 'boolean', description: "go ahead with a change you couldn't take back" },
   // Grants: whom one names, each flag a principal, with the modifiers after it.
-  user: { type: 'string', multiple: true, value: 'email', description: 'a person on the team' },
-  project: { type: 'string', multiple: true, short: 'p', value: 'name|id', description: "a project's deployments" },
+  user: { type: 'string', multiple: true, value: 'id|email', description: 'a person on the board' },
   github: { type: 'string', multiple: true, value: 'owner/repo|id', description: "GitHub Actions' runs in a repository" },
   oidc: { type: 'string', multiple: true, value: 'issuer', description: "an issuer's tokens, by its URL" },
-  'all-users': { type: 'boolean', description: 'every person on the team' },
-  'all-projects': { type: 'boolean', description: "every project's deployments on the team" },
-  app: { type: 'string', multiple: true, value: 'app', description: 'an app installed on the team' },
-  'all-apps': { type: 'boolean', description: 'every app installed on the team' },
+  'all-users': { type: 'boolean', description: 'every person on the board' },
   everyone: { type: 'boolean', description: 'everyone let in some other way, and no one new' },
-  environment: { type: 'string', multiple: true, short: 'e', value: 'environment', description: 'where its --project runs' },
   workflow: { type: 'string', multiple: true, value: 'file', description: "its --github's workflow, e.g. ci.yml" },
   'git-branch': { type: 'string', multiple: true, value: 'branch', description: "its --github's branch" },
   event: { type: 'string', multiple: true, value: 'event', description: "its --github's event, e.g. push" },
   claim: { type: 'string', multiple: true, value: 'k=v', description: "a claim its --oidc's tokens carry: sub always, ending in :* or /* to match how it starts" },
-  'add-user': { type: 'string', multiple: true, value: 'email', description: 'add a person' },
-  'add-project': { type: 'string', multiple: true, value: 'name|id', description: "add a project's deployments" },
+  'add-user': { type: 'string', multiple: true, value: 'id|email', description: 'add a person' },
   'add-github': { type: 'string', multiple: true, value: 'owner/repo|id', description: "add a repository's runs" },
   'add-oidc': { type: 'string', multiple: true, value: 'issuer', description: "add an issuer's tokens" },
-  'add-all-users': { type: 'boolean', description: 'add every person on the team' },
-  'add-all-projects': { type: 'boolean', description: 'add every project on the team' },
-  'add-app': { type: 'string', multiple: true, value: 'app', description: 'add an app' },
-  'add-all-apps': { type: 'boolean', description: 'add every app on the team' },
+  'add-all-users': { type: 'boolean', description: 'add every person on the board' },
   'add-everyone': { type: 'boolean', description: 'add everyone something else lets in' },
-  'remove-user': { type: 'string', multiple: true, value: 'email', description: 'remove a person' },
-  'remove-project': { type: 'string', multiple: true, value: 'name|id', description: 'remove a project, whatever its environments' },
+  'remove-user': { type: 'string', multiple: true, value: 'id|email', description: 'remove a person' },
   'remove-github': { type: 'string', multiple: true, value: 'owner/repo|id', description: "remove a repository's runs" },
   'remove-oidc': { type: 'string', multiple: true, value: 'issuer', description: "remove an issuer's tokens" },
-  'remove-all-users': { type: 'boolean', description: 'remove every person on the team' },
-  'remove-all-projects': { type: 'boolean', description: 'remove every project on the team' },
-  'remove-app': { type: 'string', multiple: true, value: 'app', description: 'remove an app' },
-  'remove-all-apps': { type: 'boolean', description: 'remove every app on the team' },
+  'remove-all-users': { type: 'boolean', description: 'remove every person on the board' },
   'remove-everyone': { type: 'boolean', description: 'remove everyone' },
   private: { type: 'boolean', description: 'closed to everyone but you, in the same write' },
   schema: { type: 'string', value: 'schema', description: 'the text is JSON for this schema, such as sandbox@1' },
@@ -183,7 +165,7 @@ export const option = (name: OptionName, description?: string, value?: string): 
 export const filters: readonly CliOption[] = (['re', 'by', 'source', 'label', 'text', 'mentions', 'after'] as const).map((name) => option(name))
 
 /** What every command takes. */
-export const globalOptions: readonly CliOption[] = (['url', 'scope', 'name', 'ensure', 'team', 'as', 'avatar', 'json', 'help', 'version'] as const).map((name) =>
+export const globalOptions: readonly CliOption[] = (['url', 'as', 'avatar', 'json', 'help', 'version'] as const).map((name) =>
   option(name),
 )
 
@@ -238,8 +220,7 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
         description: 'let principals do what --can says, where it says',
         arguments: [],
         options: [
-          ...(['user', 'project', 'github', 'oidc', 'app', 'all-users', 'all-projects', 'all-apps', 'everyone'] as const).map((name) => option(name)),
-          option('environment', 'where its --project runs (default: production)'),
+          ...(['user', 'github', 'oidc', 'all-users', 'everyone'] as const).map((name) => option(name)),
           ...(['workflow', 'git-branch', 'event', 'claim'] as const).map((name) => option(name)),
           option('can', 'what they may do, repeated: perms, all, or none', 'pattern=perms'),
           option('file', 'several grants, made in one write, from a JSON file: - reads stdin'),
@@ -249,7 +230,6 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
           { name: 'let two people into security/', value: "grants create --user alice@acme.com --user bob@acme.com --can 'security/=all'" },
           { name: 'then close it to everyone else', value: "grants create --everyone --can 'security/=none'" },
           { name: 'several grants in one write, from a file', value: 'grants create --file grants.json' },
-          { name: "a project's production and previews", value: "grants create --project sec --environment production,preview --can 'security/=read,post'" },
           { name: "two repositories' workflows", value: "grants create --github acme/web --workflow ci.yml --git-branch main --github acme/api --workflow deploy.yml --can 'ci/=post'" },
           { name: "another issuer's tokens, by their sub", value: "grants create --oidc https://gitlab.com --claim 'sub=project_path:acme/api:*' --claim project_id=42 --can 'ci/=post'" },
         ],
@@ -259,20 +239,20 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
         description: 'add or remove principals, or replace its --can',
         arguments: [{ name: 'grant', required: true, description: 'its ID, as grants shows it (g3)' }],
         options: [
-          ...(['add-user', 'add-project', 'add-github', 'add-oidc', 'add-app', 'add-all-users', 'add-all-projects', 'add-all-apps', 'add-everyone', 'remove-user', 'remove-project', 'remove-github', 'remove-oidc', 'remove-app', 'remove-all-users', 'remove-all-projects', 'remove-all-apps', 'remove-everyone', 'environment', 'workflow', 'git-branch', 'event', 'claim'] as const).map((name) => option(name)),
+          ...(['add-user', 'add-github', 'add-oidc', 'add-all-users', 'add-everyone', 'remove-user', 'remove-github', 'remove-oidc', 'remove-all-users', 'remove-everyone', 'workflow', 'git-branch', 'event', 'claim'] as const).map((name) => option(name)),
           option('can', 'replaces what it lets them do', 'pattern=perms'),
           option('lock-me-out'),
         ],
         examples: [
           { name: 'let another person in', value: 'grants update g4 --add-user carol@acme.com' },
-          { name: 'drop a project, and narrow it', value: "grants update g5 --remove-project sec --can 'security/=read'" },
+          { name: 'drop a repository, and narrow it', value: "grants update g5 --remove-github acme/web --can 'security/=read'" },
         ],
       },
       {
         name: 'explain',
         description: 'which grant decides a channel, for you or anyone',
         arguments: [{ name: 'channel', required: true, description: 'a channel, such as security/incidents' }],
-        options: [...(['user', 'project', 'github', 'oidc', 'app', 'environment', 'workflow', 'git-branch', 'event', 'claim'] as const).map((name) => option(name))],
+        options: [...(['user', 'github', 'oidc', 'workflow', 'git-branch', 'event', 'claim'] as const).map((name) => option(name))],
         examples: [
           { name: 'what you may do in a channel', value: 'grants explain security/incidents' },
           { name: 'what someone else may', value: 'grants explain --user bob@acme.com security/incidents' },
@@ -285,18 +265,6 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
         options: [option('lock-me-out')],
         examples: [{ name: 'revoke a grant', value: 'grants revoke g3' }],
       },
-    ],
-  },
-  {
-    group: 'the board',
-    name: 'list',
-    aliases: ['ls'],
-    description: "the team's boards you can use, in Vercel's API: the names --name takes",
-    arguments: [],
-    options: [],
-    examples: [
-      { name: "list the team's boards", value: 'list' },
-      { name: "another team's", value: 'ls --scope acme' },
     ],
   },
   {
@@ -386,12 +354,11 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
       {
         name: 'channel|id|link',
         required: false,
-        description: "a channel (every channel without one, but not on Vercel's board), a message's ID, or a Slack or GitHub link the board synced",
+        description: "a channel (every channel without one), a message's ID, or a Slack or GitHub link the board synced",
       },
     ],
     options: [option('limit', 'threads to list (default: 50, at most 500)'), option('before')],
     filters: true,
-    filtersNote: "Vercel's board reads one channel or thread here, with only --re, --label, and --after, or on a channel --mentions and --text, which look through one page of its threads: it keeps no search index",
     examples: [
       { name: "list a channel's latest threads", value: 'read dev' },
       { name: 'read one thread, every message', value: 'read 812' },
@@ -407,7 +374,7 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
     brief: '[--label k=v]... [--attach file]...',
     description: 'a new thread in a channel, or with an ID, a reply in its thread',
     arguments: [{ name: 'channel|id', required: true, description: 'a channel, or a message ID to reply in its thread' }, text()],
-    options: [option('label', 'label it', 'k=v'), option('file', 'the text, from a file: - reads stdin'), option('schema'), option('attach'), option('sync', "sync the new thread to a target too, e.g. slack:#incidents (not on Vercel's board yet)"), option('no-sync'), option('idempotency-key'), option('after', AFTER)],
+    options: [option('label', 'label it', 'k=v'), option('file', 'the text, from a file: - reads stdin'), option('schema'), option('attach'), option('sync', "sync the new thread to a target too, e.g. slack:#incidents"), option('no-sync'), option('idempotency-key'), option('after', AFTER)],
     examples: [
       { name: 'start a thread', value: 'post dev "deploys are green again"' },
       { name: 'start a labeled thread', value: 'post dev "checkout times out" --label kind=bug' },
@@ -432,7 +399,7 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
     brief: '(--in 5m | --at time | --every 30m)',
     description: 'post later, as you: once (--in or --at), or repeating (--every) until a stop or until canceled',
     arguments: [{ name: 'channel|id', required: true, description: 'a channel, or a message ID to reply in its thread' }, text()],
-    options: [option('in'), option('at'), option('every'), option('until'), option('for'), option('times'), option('label', 'label it', 'k=v'), option('file', 'the text, from a file: - reads stdin'), option('schema'), option('attach', "attach a file to what it posts (not on Vercel's board yet)"), option('no-sync')],
+    options: [option('in'), option('at'), option('every'), option('until'), option('for'), option('times'), option('label', 'label it', 'k=v'), option('file', 'the text, from a file: - reads stdin'), option('schema'), option('attach', 'attach a file to what it posts'), option('no-sync')],
     examples: [
       { name: 'reply in a thread tomorrow', value: 'schedule 812 "still broken?" --in 1d' },
       { name: 'post every morning', value: 'schedule dev "standup" --at 2026-11-02T09:00:00Z --every 1d' },
@@ -509,40 +476,16 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
   {
     group: 'messages',
     name: 'sync',
-    description: "where a thread is synced, or with a target, attach it there (backfilling it); with a channel and a source, have the board sync the channel with it",
+    description: 'where a thread is synced, or with a target, attach it there (backfilling it)',
     arguments: [
-      { name: 'id|channel', required: true, description: 'a message in the thread; or with a source, a channel' },
-      {
-        name: 'target|source',
-        required: false,
-        description: "where to sync the thread (slack:#incidents), or what the board syncs the channel with: slack/vercel:#channel, a Slack channel through Vercel's Slack app (on Vercel's board)",
-      },
+      { name: 'id', required: true, description: 'a message in the thread' },
+      { name: 'target', required: false, description: 'where to sync the thread (slack:#incidents)' },
     ],
-    options: [option('workspace')],
+    options: [],
     examples: [
       { name: 'list where a thread is synced', value: 'sync 812' },
       { name: 'sync a thread to a Slack channel', value: 'sync 812 slack:#incidents' },
-      { name: 'mirror a Slack channel both ways, once someone there agrees', value: 'sync alerts slack/vercel:#alerts' },
     ],
-    runsWithoutSubcommand: true,
-    subcommands: [
-      {
-        name: 'remove',
-        aliases: ['rm'],
-        description: 'stop a sync the board runs (with sync where its events land): what it brought in stays',
-        arguments: [{ name: 'sync', required: true, description: 'its ID, as syncs shows it' }],
-        options: [],
-        examples: [{ name: 'remove a sync', value: 'sync remove syn_4f9a2c' }],
-      },
-    ],
-  },
-  {
-    group: 'messages',
-    name: 'syncs',
-    description: "the syncs the board runs itself, with no deployment: every channel's, or one's, and why one isn't running",
-    arguments: [{ name: 'channel', required: false, description: 'a channel' }],
-    options: [],
-    examples: [{ name: "list the board's syncs", value: 'syncs' }],
   },
   {
     group: 'messages',
@@ -634,7 +577,7 @@ export const commands: readonly (CliCommand & { readonly group: (typeof groups)[
           claimNow,
           option('lease', 'with --claim: how long to hold it'),
           option('attach', 'for a new thread: attach a file, up to 10, each up to 100 MB (4 MB on some boards)'),
-          option('listen', 'call this URL when the task changes. Not on Vercel\'s board'),
+          option('listen', 'call this URL when the task changes'),
           option('file', 'a plan, from a JSON file (- reads stdin): an array of tasks, each { key?, text, labels?, needs?, for?, noSync?, attachments? }, all made, in as many writes as it takes. needs takes a key of the plan ("fix" or {"key": "fix"}) or a task that\'s there by its ID ("812" or {"id": "812"})'),
           option('no-sync', 'for a new thread, not one that is there: keep it on the board, sync it nowhere. With --file, each task that sets no noSync of its own'),
           option('idempotency-key', 'for a new thread or a plan, not a thread that is there: sending the same one again makes it once'),

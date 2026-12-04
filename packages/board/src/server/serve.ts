@@ -31,8 +31,6 @@ import {
   CreateChannelBody,
   Ref,
   RegisterBody,
-  ManagedSyncBody,
-  ManagedSyncsQuery,
   ScheduleBody,
   CreateGrantsBody,
   GrantBody,
@@ -136,7 +134,6 @@ async function inputOf(name: Method, request: Request, url: URL, params: Record<
     case 'posted':
     case 'synced':
     case 'cancelSchedule':
-    case 'removeSync':
     case 'unblockTask':
     case 'reopenTask':
     case 'schema':
@@ -149,8 +146,6 @@ async function inputOf(name: Method, request: Request, url: URL, params: Record<
       return ThreadsQuery.parse(queryObject(url))
     case 'schedules':
       return SchedulesQuery.parse(queryObject(url))
-    case 'syncs':
-      return ManagedSyncsQuery.parse(queryObject(url))
     case 'matches':
       return MatchesQuery.parse(queryObject(url))
     case 'events': {
@@ -170,8 +165,6 @@ async function inputOf(name: Method, request: Request, url: URL, params: Record<
       return CreateChannelBody.parse(await body())
     case 'schedule':
       return ScheduleBody.parse(await body())
-    case 'createSync':
-      return ManagedSyncBody.parse(await body())
     case 'tasks':
       return TasksQuery.parse(queryObject(url))
     case 'createTask':
@@ -365,7 +358,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     if (options.url) return options.url.replace(/\/+$/, '')
     if (hostTrusted(options)) return at
     if (typeof process !== 'undefined' && process.env.NODE_ENV === 'production')
-      throw new HttpError(500, 'no_board_url', "this board has no URL to check a token's audience against, and outside Vercel a request's Host is its sender's to choose", {
+      throw new HttpError(500, 'no_board_url', "this board has no URL to check a token's audience against, and a request's Host is its sender's to choose", {
         hint: "Pass board({ url: 'https://<host>/api/board' }), the URL people reach it at.",
       })
     if (!warned) console.warn(`[board] no url: verifying tokens for ${at}, the host requests name. Pass board({ url }) before this serves in production.`)
@@ -373,12 +366,9 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     return at
   }
 
-  /**
-   * What a board that serves no requests answers them: one that uses another board's. One on
-   * Vercel's still takes wake-ups and webhooks; one at `BOARD_URL` has neither.
-   */
+  /** What a board that serves no requests answers them: one that uses another board's, at `BOARD_URL`. It takes only its own routes and webhooks. */
   const servesOnly = () =>
-    new HttpError(404, 'not_found', `${ownUrl() ?? 'this board'} answers ${backend.routes.length > 0 || engine ? 'only wake-ups and webhooks' : 'nothing itself'}`)
+    new HttpError(404, 'not_found', `${ownUrl() ?? 'this board'} answers ${backend.routes.length > 0 || engine ? 'only its own routes and webhooks' : 'nothing itself'}`)
 
   /**
    * A sync target as the board that syncs it resolves it. One for an entry this board doesn't
@@ -820,7 +810,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
     const found = await importTarget(caller, body, signal)
     const author = externalActor(body.author, await whoIs(caller, signal))
     // Only an edit that would land reaches the middleware: the author's own, when it's named by board ID. A
-    // backend that names imports by the platform user alone (Vercel's, before profiles) stored them so.
+    // backend that names imports by the platform user alone stored them so.
     const own = found !== null && (found.by.actor === author.id || found.by.actor === body.author.id)
     if (!found || found.deleted || (access && !access.can('sync', found.channel)) || (body.message !== undefined && !own)) return send(body)
     const source = await importSource(caller, body, found, signal)
@@ -1150,15 +1140,14 @@ export async function createServe(context: BoardContext): Promise<Serve> {
 
   /**
    * Discovery, as a request reaches the board: who the board is to it (the URL a token must be minted
-   * for, and the project people mint them with), which is board()'s to say, and the sync entries
-   * accounts link on. Those are the backend's, where it keeps the board; a board on `http()` lists its own.
+   * for), which is board()'s to say, and the sync entries accounts link on. Those are the backend's,
+   * where it keeps the board; a board on `http()` lists its own.
    */
-  async function discovery(request: Request, url: string, signal: AbortSignal): Promise<Protocol['discovery']['output']> {
-    const { projectId, teamId } = await policy.discoveryIdentity(request.headers)
+  async function discovery(url: string, signal: AbortSignal): Promise<Protocol['discovery']['output']> {
     const sync = backend.keeps
       ? (await backend.discovery(OWN, {}, signal)).sync
       : Object.entries(entries).map(([key, entry]) => ({ key, platform: entry.platform }))
-    return { version: VERSION, url, audience: url, team_id: teamId, project_id: projectId, sync }
+    return { version: VERSION, url, audience: url, sync }
   }
 
   async function dispatch(request: Request, injected: Caller | PlatformCaller | null): Promise<Response> {
@@ -1191,7 +1180,7 @@ export async function createServe(context: BoardContext): Promise<Serve> {
       // Everything else is for a caller: this deployment's own code, or a request, which a board that
       // uses another board's doesn't serve. Nothing runs for one before that.
       if (!injected && !policy.open) throw servesOnly()
-      if (!injected && target.kind === 'protocol' && target.name === 'discovery') return json(await discovery(request, audienceOf(at), request.signal))
+      if (!injected && target.kind === 'protocol' && target.name === 'discovery') return json(await discovery(audienceOf(at), request.signal))
       if (target.kind === 'protocol' && typeof (backend[target.name] as unknown) !== 'function') throw notFound(`no route: ${request.method} ${url.pathname}`)
       // A sync callback's client does everything but its own writes as sync.
       const own = injected && 'platform' in injected ? engine!.caller : injected

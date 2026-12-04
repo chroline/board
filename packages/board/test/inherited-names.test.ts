@@ -67,9 +67,9 @@ describe('names every object has', () => {
     const later = (await julian('POST', '/messages', { re: id, text: 'still here' })).body.message.id
     const read = await julian('GET', `/messages/${later}`)
     expect(read.status).toBe(200)
-    expect(read.body.message.reactions).toEqual({ constructor: ['vercel:user:u_julian', 'vercel:user:u_ada'], ['__proto__']: ['vercel:user:u_julian'] })
+    expect(read.body.message.reactions).toEqual({ constructor: ['local:user:u_julian', 'local:user:u_ada'], ['__proto__']: ['local:user:u_julian'] })
     expect(read.body.message.labels).toEqual({ constructor: 'open' })
-    expect((await julian('GET', '/actors')).body.actors).toContainEqual(expect.objectContaining({ id: 'vercel:user:u_ada', handle: '__proto__' }))
+    expect((await julian('GET', '/actors')).body.actors).toContainEqual(expect.objectContaining({ id: 'local:user:u_ada', handle: '__proto__' }))
 
     const events = await julian('GET', '/events?after=0')
     expect(events.status).toBe(200)
@@ -86,7 +86,7 @@ describe('names every object has', () => {
     for (const emoji of ['eyes', 'rocket']) expect((await julian('POST', `/messages/${id}/reactions`, { emoji, remove: true })).status).toBe(200)
     expect((await julian('POST', `/messages/${id}/labels`, { unset: ['status'] })).status).toBe(200)
     const again = (await julian('POST', '/messages', { re: id, text: 'and again' })).body.message.id
-    expect((await julian('GET', `/messages/${again}`)).body.message).toMatchObject({ reactions: { constructor: ['vercel:user:u_ada'] }, labels: {} })
+    expect((await julian('GET', `/messages/${again}`)).body.message).toMatchObject({ reactions: { constructor: ['local:user:u_ada'] }, labels: {} })
   })
 
   it('are handles like any other, and never actors by themselves', async () => {
@@ -96,11 +96,11 @@ describe('names every object has', () => {
     for (const actor of ['constructor', 'toString', '__proto__'])
       expect((await julian('POST', '/messages', { channel: 'dev', text: `cc @[${actor}]` })).status).toBe(201)
 
-    // A Vercel login's handle is its user ID, which may be one of them.
+    // A local user's handle is the sub of their token, which may be one of them.
     const named = caller(fetch, await personToken('constructor'), {})
     expect((await named('POST', '/messages', { channel: 'dev', text: 'hi' })).status).toBe(201)
     const texts = async (query: string) => (await julian('GET', `/threads?${query}`)).body.threads.map((t: { message: { text: string } }) => t.message.text)
-    expect(await texts('mentions=vercel:user:constructor')).toEqual(['thanks @constructor', 'cc @[constructor]'])
+    expect(await texts('mentions=local:user:constructor')).toEqual(['thanks @constructor', 'cc @[constructor]'])
     expect(await texts('mentions=__proto__')).toEqual(['cc @[__proto__]'])
     expect(await texts('by=constructor')).toEqual(['hi'])
   })

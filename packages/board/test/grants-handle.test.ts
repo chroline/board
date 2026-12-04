@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { board } from '../src/server/index.ts'
 import { http } from '../src/backend-http/index.ts'
-import { bearer, BOARD_URL, caller, deploymentToken, personToken, TEAM_ID, testBoard, workflowToken } from './harness.ts'
+import { bearer, BOARD_URL, caller, members, memberToken, testBoard as harnessBoard, workflowToken } from './harness.ts'
+
+/** A board whose people are its members, none of them its owner: grants and locks hold against them. */
+const testBoard = (options: Parameters<typeof harnessBoard>[0] = {}) => harnessBoard({ authenticate: members(), ...options })
+const personToken = memberToken
 
 type Fetch = (request: Request) => Promise<Response>
 
@@ -29,10 +33,6 @@ describe('a private channel, from the handle', () => {
     })
     expect((await julian.post('vault/keys', { text: 'rotated' })).channel).toBe('vault/keys')
     expect((await caller(team.fetch, await personToken('u_ada'))('POST', '/messages', { channel: 'vault', text: 'let me in' })).status).toBe(403)
-    // A deployment lets in its own project, in the environment it runs in.
-    await team.createGrant({ principals: [{ kind: 'project', project: 'prj_ops', environments: ['production'] }], can: { '*': 'all' } })
-    const ops = handleAs(team.fetch, () => deploymentToken('ops', 'prj_ops', 'production'))
-    expect((await ops.createChannel('ops/keys', { private: true })).grants?.[0]?.principals).toEqual([{ kind: 'project', projectId: 'prj_ops', name: null, environments: ['production'], teamId: TEAM_ID }])
   })
 
   it('refuses a path with a channel under it that the first page of the board\'s channels doesn\'t reach', async () => {
@@ -101,7 +101,7 @@ describe('a private channel, from the handle', () => {
       hint: `Revoke it first: board grants revoke ${exact}`,
     })
     // So would a principal's at <path>/, closer than everyone there, and one under it.
-    const subtree = (await team.createGrant({ principals: [{ kind: 'project', project: 'prj_ops', environments: ['production'] }], can: { 'keys/': 'all' } })).grant.id
+    const subtree = (await team.createGrant({ principals: [{ kind: 'github', repository: 'acme/ops' }], can: { 'keys/': 'all' } })).grant.id
     await expect(julian.createChannel('keys', { private: true })).rejects.toMatchObject({ status: 409, code: 'channel_granted', message: expect.stringContaining(subtree) })
     const under = (await team.createGrant({ principals: [{ kind: 'user', userId: 'u_ada' }], can: { 'ops/deploys': ['read'] } })).grant.id
     await expect(julian.createChannel('ops', { private: true })).rejects.toMatchObject({ status: 409, code: 'channel_granted', message: expect.stringContaining(under) })
@@ -151,7 +151,7 @@ describe('a private channel, from the handle', () => {
     const [first, second] = await Promise.allSettled([racer(() => personToken()).createChannel('vault', { private: true }), racer(() => personToken('u_ada')).createChannel('vault', { private: true })])
     expect([first, second].map((settled) => (settled.status === 'rejected' ? (settled.reason as { code: string }).code : 'made'))).toEqual(['channel_granted', 'channel_granted'])
     // Each took its own back: no one has a way in, and nothing is closed or made.
-    expect(await ids(team)).toEqual(['g1', 'g2', 'g3'])
+    expect(await ids(team)).toEqual(['g1'])
     expect((await team.channels()).channels).toEqual([])
   })
 
@@ -195,7 +195,7 @@ describe('a private channel, from the handle', () => {
     const [first, second] = await Promise.allSettled([julian.createChannel('vault', { private: true }), ada.createChannel('vault', { private: true }).finally(adaDone.open)])
     // Ada found Julian's grants and gave hers up, so the channel is his alone.
     expect([first.status, second.status === 'rejected' ? (second.reason as { code: string }).code : 'made']).toEqual(['fulfilled', 'channel_granted'])
-    expect((await team.grants()).map((grant) => grant.principals[0])).toEqual([{ kind: 'all-users' }, expect.objectContaining({ kind: 'all-projects' }), { kind: 'all-apps' }, expect.objectContaining({ kind: 'user', userId: 'u_julian' }), { kind: 'everyone' }])
+    expect((await team.grants()).map((grant) => grant.principals[0])).toEqual([{ kind: 'all-users' }, expect.objectContaining({ kind: 'user', userId: 'u_julian' }), { kind: 'everyone' }])
     expect((await caller(team.fetch, await personToken('u_ada'))('POST', '/messages', { channel: 'vault', text: 'let me in' })).status).toBe(403)
     expect((await julian.post('vault', { text: 'mine' })).channel).toBe('vault')
   })
@@ -212,7 +212,7 @@ describe('a private channel, from the handle', () => {
     const refused = await handleAs(sneaking, () => personToken()).createChannel('vault', { private: true }).catch((error: unknown) => error)
     expect(refused).toMatchObject({ status: 409, code: 'channel_granted', message: `${theirs} already grants in vault, so a private vault wouldn't be yours alone: nothing was made.` })
     // Hers is the only one left: the lock and the creator's own are both gone, and no channel was made.
-    expect(await ids(team)).toEqual(['g1', 'g2', 'g3', theirs])
+    expect(await ids(team)).toEqual(['g1', theirs])
     expect((await team.channels()).channels).toEqual([])
   })
 
@@ -237,7 +237,7 @@ describe('a private channel, from the handle', () => {
       expect(refused).toMatchObject({ status: 409, code: 'channel_granted', message: `${added} changed while ${path} was being made, so a private ${path} wouldn't be yours alone: nothing was made.` })
       expect((refused as { hint?: string }).hint).toBeUndefined()
       // The grant she's on and the lock are both gone, and no channel was made.
-      expect(await ids(team)).toEqual(['g1', 'g2', 'g3'])
+      expect(await ids(team)).toEqual(['g1'])
       expect((await team.channels()).channels).toEqual([])
     }
   })
@@ -257,7 +257,7 @@ describe('a private channel, from the handle', () => {
     const ada = caller(team.fetch, await personToken('u_ada'))
     await expect(julian.createChannel('vault', { private: true })).rejects.toThrow()
     // Open, with a grant too many.
-    expect((await team.grants()).slice(3).map((grant) => [grant.principals, grant.can])).toEqual([[[{ kind: 'user', userId: 'u_julian', email: null }], { 'vault/': 'all' }]])
+    expect((await team.grants()).slice(1).map((grant) => [grant.principals, grant.can])).toEqual([[[{ kind: 'user', userId: 'u_julian', email: null }], { 'vault/': 'all' }]])
     expect((await team.channels()).channels.map((channel) => channel.path)).toEqual([])
     expect((await ada('POST', '/messages', { channel: 'vault', text: 'still open' })).status).toBe(201)
     // Closed, and not made yet: its creator still gets in.
@@ -270,22 +270,22 @@ describe('a private channel, from the handle', () => {
 })
 
 describe('grants, from the handle', () => {
-  it("takes 'none' at a pattern and leaves out a project's environments, as people write them", async () => {
+  it("takes 'none' at a pattern, as people write it", async () => {
     const team = testBoard()
     const julian = handleAs(team.fetch, () => personToken())
     const { grant } = await julian.createGrant({
-      principals: [{ kind: 'project', project: 'prj_web' }, { kind: 'all-projects' }],
+      principals: [{ kind: 'github', repository: 'acme/web' }, { kind: 'github', repository: 'acme/docs' }],
       can: { '*': 'all', 'security/': 'none' },
     })
     expect(grant).toMatchObject({
       principals: [
-        { kind: 'project', projectId: 'prj_web', environments: ['production'] },
-        { kind: 'all-projects', environments: ['production'] },
+        { kind: 'github', repository: 'acme/web' },
+        { kind: 'github', repository: 'acme/docs' },
       ],
       can: { '*': 'all', 'security/': [] },
     })
-    const updated = await julian.updateGrant(grant.id, { add: [{ kind: 'project', project: 'prj_api' }], remove: [{ kind: 'all-projects' }], can: { 'ci/': 'none' } })
-    expect(updated.grant).toMatchObject({ principals: [{ projectId: 'prj_web' }, { projectId: 'prj_api', environments: ['production'] }], can: { 'ci/': [] } })
+    const updated = await julian.updateGrant(grant.id, { add: [{ kind: 'github', repository: 'acme/api' }], remove: [{ kind: 'github', repository: 'acme/docs' }], can: { 'ci/': 'none' } })
+    expect(updated.grant).toMatchObject({ principals: [{ repository: 'acme/web' }, { repository: 'acme/api' }], can: { 'ci/': [] } })
   })
 
   it('makes, changes, and revokes one on a board mounted with GET and POST alone, as a route file mounts it', async () => {
@@ -293,7 +293,7 @@ describe('grants, from the handle', () => {
     // `export const GET = team.fetch, POST = team.fetch`: the framework answers any other method itself.
     const mounted: Fetch = async (request) => (request.method === 'GET' || request.method === 'POST' ? team.fetch(request) : new Response(null, { status: 405 }))
     const julian = handleAs(mounted, () => personToken())
-    const { grant } = await julian.createGrant({ principals: [{ kind: 'project', project: 'prj_web' }], can: { 'ci/': ['read'] } })
+    const { grant } = await julian.createGrant({ principals: [{ kind: 'github', repository: 'acme/web' }], can: { 'ci/': ['read'] } })
     expect((await julian.updateGrant(grant.id, { can: { 'ci/': ['read', 'post'] } })).grant.can).toEqual({ 'ci/': ['read', 'post'] })
     expect((await julian.grants()).find((found) => found.id === grant.id)?.can).toEqual({ 'ci/': ['read', 'post'] })
     expect(await julian.revokeGrant(grant.id)).toMatchObject({ revoked: true })
@@ -314,7 +314,7 @@ describe('grants made together, from the handle', () => {
       ['everyone', { 'vault/': [] }],
       ['user', { 'vault/': 'all' }],
     ])
-    expect((await julian.grants()).map((grant) => grant.id)).toEqual(['g1', 'g2', 'g3', ...grants.map((grant) => grant.id)])
+    expect((await julian.grants()).map((grant) => grant.id)).toEqual(['g1', ...grants.map((grant) => grant.id)])
     const [closes, keeps] = grants
     await expect(julian.revokeGrant(keeps!.id)).rejects.toMatchObject({ status: 409, code: 'grant_lockout' })
     await expect(julian.updateGrant(keeps!.id, { can: { 'vault/': ['read'] } })).rejects.toMatchObject({ status: 409, code: 'grant_lockout' })

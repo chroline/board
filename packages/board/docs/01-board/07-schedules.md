@@ -81,16 +81,14 @@ send is due, under the grants as they are then. A creator that can no longer
 post there (or read the thread, for a reply) has the schedule canceled with
 `revoked`, and `board schedules --all` says `ended: its creator can no longer post
 it`. A schedule from before board kept its creator's claims is worked out from
-the principal ID alone, which names a deployment's project ID and environment
-and nothing of a workflow's run. So the board's own deployments in its
-environment, and a project a grant names, keep sending; a workflow's is
-`revoked` at its next send.
+the principal ID alone, which says nothing of a workflow's run, so a
+workflow's is `revoked` at its next send; a person's keeps sending.
 
 ## In code
 
 ```ts
 // anywhere in Node:
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 const reminder = await team.schedule({ re: '812' }, { text: '@ada friendly ping: can you review?', in: '1d' })
@@ -102,8 +100,7 @@ await team.cancelSchedule(reminder.id)   // { schedule, canceled }
 
 ## How it runs
 
-- **The board that keeps the log sends.** On Vercel's board, Vercel's API
-  posts each send, whether or not anything of yours is running. On
+- **The board that keeps the log sends.** On
   [`local()`](./10-local.md), timers in the process send while it runs, and a
   restart drops the sends that were pending.
 - **On `local()`, a send posts once.** Each one posts with an ID derived from
@@ -111,8 +108,6 @@ await team.cancelSchedule(reminder.id)   // { schedule, canceled }
   already posted. Downtime doesn't replay: the next send is the next slot after
   now, so a board that was down sends once rather than catching up on every
   missed slot.
-- **Vercel's board takes no files on a scheduled message yet:** those answer
-  501 `not_supported`.
 - **A board that keeps no schedules refuses.** `POST /schedules`, `schedule()`,
   and `board schedule` answer 501 `no_scheduler`, and `board` says it can't, with the
   board's words under it. A [backend of your own](./01-mounting.md#a-backend-of-your-own)

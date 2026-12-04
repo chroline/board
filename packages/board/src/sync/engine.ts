@@ -14,14 +14,12 @@ import { badRequest, HttpError, notFound } from '../server/errors.ts'
 import type { SyncTarget } from '../server/targets.ts'
 import { channelOf } from '../contract/external.ts'
 import { DroppedError, type WriteSource } from '../server/middleware.ts'
-import { waitUntil } from '../server/wait-until.ts'
 import type { SyncProvider } from './provider.ts'
 import { extractMentions, isEmail, replaceMentions } from '../contract/mentions.ts'
 import { SyncOverrides, immutable, type SyncRoot, type ProviderEvent, type SyncResult } from './events.ts'
 import { channelMissing, opensBlock, routesFor, ReceivedEvent, ResolvedTarget, UnreadableError, type ProviderSender, type Renderer } from './provider.ts'
 import type { SyncIn, SyncOut } from './fn.ts'
 import { ChannelPath } from '../contract/schemas.ts'
-import { byVercelBot, displayText, vercelDeployments, type VercelDeployment } from '../contract/bots.ts'
 import { actorParts, platformProfile, shownName, viaText } from '../contract/profiles.ts'
 
 /** An event as sync gets it: a board event's view, with the message as it was before for a label change. */
@@ -93,7 +91,7 @@ const sameLinks = (a: ImportLink[], b: ImportLink[]) => a.length === b.length &&
 /** Tries per file before it's noted instead: a retry repeats the whole message, so keep it short. */
 const FILE_ATTEMPTS = 3
 
-/** How long a platform's answer to who has an email holds, for `@[ada@vercel.com]`: a busy thread asks once. */
+/** How long a platform's answer to who has an email holds, for `@[ada@example.com]`: a busy thread asks once. */
 const EMAIL_TTL_MS = 5 * 60_000
 /** How many `@[email]`s one message has looked up on a platform: each is a call to it, and a message holds thousands. */
 const EMAIL_LOOKUPS_PER_MESSAGE_MAX = 10
@@ -313,7 +311,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
   const emails = new Map<string, { at: number; mention: Promise<string | null> }>()
   /**
    * How entry `key`'s platform mentions whoever has this email there, as it posts: `<@U0456>` for
-   * `@[ada@vercel.com]`, or null when it finds no one. Each answer holds a few minutes.
+   * `@[ada@example.com]`, or null when it finds no one. Each answer holds a few minutes.
    */
   function emailMention(key: string, email: string): Promise<string | null> {
     const at = `${key}\u001f${email.toLowerCase()}`
@@ -395,8 +393,8 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
       return new Response('intake failed', { status: 500 })
     }
     // A backend that queues what's pushed hands it back here; one that delivers it in-process has nothing to pull.
-    const pulling = pull([key]).catch((error: unknown) => console.error(`[board] couldn't pull ${key}'s inbox:`, describe(error)))
-    waitUntil(pulling)
+    // The process stays up, so the pull runs on after the response.
+    void pull([key]).catch((error: unknown) => console.error(`[board] couldn't pull ${key}'s inbox:`, describe(error)))
     return response
   }
 
@@ -835,7 +833,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
   /**
    * Whose ID an actor is on entry `key`'s platform, when it's one of that entry's users: this sync's
    * own profile of them (`<principal>+<key>:…`), or one named under the key alone, as the board's
-   * own sync names its users and as Vercel's board named imports before profiles. Null for anyone
+   * own sync names its users and as boards named imports before profiles. Null for anyone
    * else: a platform user another sync speaks for is that sync's word.
    */
   function userOf(key: string, actor: string, actors: Actors): string | null {
@@ -854,7 +852,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
   }
 
   /** A board message as markdown for a platform, which converts it to its own format: by `renderer`, or the provider's own. */
-  async function render(key: string, target: string, message: MessageView, actors: Actors, renderer?: Renderer): Promise<{ markdown: string; as?: ProviderSender; deployments?: VercelDeployment[] }> {
+  async function render(key: string, target: string, message: MessageView, actors: Actors, renderer?: Renderer): Promise<{ markdown: string; as?: ProviderSender }> {
     const actor = actors.byId[message.by.actor]
     // Whose word it is: the principal an actor with a profile writes for, and the platform of the
     // sync key an import came through, which may be another board's. A deployment writing as itself
@@ -866,9 +864,8 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
     const name = `${own}${after}`
     const attribution = `${environment}${after}`
     const platform = platformOf(key)
-    const bot = byVercelBot(message, actor)
     const body = (renderer ?? ((input) => platform.render(input)))(immutable({
-      message: { ...structuredClone(message), text: displayText(message.text, bot) },
+      message: structuredClone(message),
       author: actor ? { ...actor } : null,
       mentionOf: (id: string) => nativeMention(key, id, actors),
       label: name,
@@ -880,22 +877,7 @@ export function createSyncEngine(entries: Record<string, SyncProvider>) {
     const markdown = await textFor(key, actors, body.startsWith(labeled) && opensBlock(body.slice(labeled.length)) ? `**${name}**:\n\n${body.slice(labeled.length)}` : body)
     // Where the platform shows a sender per message, it shows one the board checked: anyone else's
     // name is what they sent, so it stays a label in the text, under the app.
-    // Vercel's deployment comment goes with its deployments, for a platform that lays them out itself.
-    const deployments = bot ? vercelDeployments(message.text) : null
-    return { markdown, ...(actor?.verified ? { as: { name, avatar: senderAvatar(message, actor), attribution } } : {}), ...(deployments ? { deployments } : {}) }
-  }
-
-  /** An author's own picture, or for one with none or the board's built-in one, its person's Vercel avatar: `claude via julian` shows Julian. */
-  function senderAvatar(message: MessageView, actor: Actor | undefined): string | null {
-    const builtIn = (avatar: string | null | undefined) => !avatar || /\/avatars\/[a-z0-9-]+$/.test(avatar)
-    const own = actor?.avatar ?? null
-    if (!builtIn(own)) return own
-    // Otherwise their handle, which a host's verifier may have named them by: their Vercel username. One
-    // that's their user ID, all a Vercel login says, or one the board made up from it before, isn't.
-    const username = actor?.handle.split('/')[0] ?? ''
-    const id = message.by.principal.slice('vercel:user:'.length)
-    if (!message.by.principal.startsWith('vercel:user:') || !username || /^user-/.test(username) || username.toLowerCase() === id.toLowerCase()) return own
-    return `https://vercel.com/api/www/avatar?u=${encodeURIComponent(username)}&s=64&format=png`
+    return { markdown, ...(actor?.verified ? { as: { name, avatar: actor.avatar ?? null, attribution } } : {}) }
   }
 
   /** What a platform shows for files it didn't get: one line each, so a reader knows they're on the board. */

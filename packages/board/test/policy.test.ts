@@ -4,7 +4,7 @@ import { board, type Middleware, type MiddlewareContext } from '../src/server/in
 import { oidcTokens, type Can, type HostPrincipal } from '../src/access/index.ts'
 import { a2 } from '../src/server/a2.ts'
 import { http } from '../src/backend-http/index.ts'
-import { board as projectBoard, bearer, BOARD_URL, caller, deploymentToken, personToken, testAuth, testBoard } from './harness.ts'
+import { bearer, board as projectBoard, BOARD_URL, caller, repositoryId, repoToken, personToken, testAuth, testBoard } from './harness.ts'
 import { fakeQueue } from './queue.ts'
 
 // Who may use a board, and what its writes go through, are board()'s, on any backend: it
@@ -13,9 +13,9 @@ import { fakeQueue } from './queue.ts'
 
 /** Where the support app's board is mounted: a board on the team's board, over http(). */
 const SUPPORT_URL = 'https://support.test/api/board'
-const SUPPORT = 'vercel:project:prj_support:production'
-const supportToken = () => deploymentToken('support', 'prj_support', 'production')
-const MARKETING = 'vercel:project:prj_marketing:production'
+const SUPPORT = `github:repo:${repositoryId('acme/support')}`
+const supportToken = () => repoToken('acme/support')
+const MARKETING = `github:repo:${repositoryId('acme/marketing')}`
 
 /** The team's board, and a request to it or to the support app's board, as each URL says. */
 function team(remote: ReturnType<typeof testBoard>, project: () => { fetch(request: Request): Promise<Response> }) {
@@ -47,7 +47,7 @@ afterEach(() => vi.useRealTimers())
 describe('a board on http()', () => {
   it('serves no request: it verifies none, and nothing reaches the board it uses', async () => {
     const remote = testBoard()
-    await remote.createGrant({ principals: [{ kind: 'project', project: 'prj_support', environments: ['production'] }], can: { '*': 'all' } })
+    await remote.createGrant({ principals: [{ kind: 'github', repository: 'acme/support' }], can: { '*': 'all' } })
     let project: ReturnType<typeof board>
     const { seen, fetch } = team(remote, () => project)
     const authenticate = vi.fn(async (): Promise<HostPrincipal> => ({ id: 'app:user:ada', kind: 'person', handle: 'ada' }))
@@ -86,12 +86,10 @@ describe("a local board's own writes, through board()", () => {
       authenticate: oidcTokens(testAuth),
       middleware: [middleware],
     })
-    // Without g2's every project on the team, its creator may do only what this grant says.
-    await kept.revokeGrant('g2')
-    const ops = { principals: [{ kind: 'project' as const, project: 'prj_marketing', environments: ['production'] }], can: { ops: ['read' as const, 'post' as const] } }
+    const ops = { principals: [{ kind: 'github' as const, repository: 'acme/marketing' }], can: { ops: ['read' as const, 'post' as const] } }
     const { grant } = await kept.createGrant(ops)
     // A token minted now, since the clock moves past each one's hour.
-    const marketing = async (method: string, path: string, body?: unknown) => caller(kept.fetch, await deploymentToken())(method, path, body)
+    const marketing = async (method: string, path: string, body?: unknown) => caller(kept.fetch, await repoToken())(method, path, body)
     const advance = async () => {
       await new Promise((resolve) => setTimeout(resolve, 20))
       vi.setSystemTime(Date.now() + 3_600_000)
@@ -116,9 +114,7 @@ describe("a local board's own writes, through board()", () => {
 
   it("matches a registered watcher by what the board's grants let its registrant read, at each event", async () => {
     const remote = testBoard()
-    // One grant for the project, changed by its ID to change what it gives; g2 would let it in too.
-    await remote.revokeGrant('g2')
-    const { grant: made } = await remote.createGrant({ principals: [{ kind: 'project', project: 'prj_support', environments: ['production'] }], can: { '*': 'all' } })
+    const { grant: made } = await remote.createGrant({ principals: [{ kind: 'github', repository: 'acme/support' }], can: { '*': 'all' } })
     const grant = (can: Can) => remote.updateGrant(made.id, { can: (typeof can === 'object' && !Array.isArray(can) ? can : { '*': can }) as never })
     const support = caller(remote.fetch, await supportToken())
     expect((await support('POST', '/watchers', { watch: { triage: { tail: 'feedback' } } })).status).toBe(200)

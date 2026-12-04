@@ -6,17 +6,16 @@ import { BOARD_SESSION } from '../src/contract/events.ts'
 // The engine itself, as a2() starts it.
 import { mount as board } from './harness.ts'
 import { createReads, tablesConsumer } from '../src/server/reads.ts'
-import { waitUntil } from '../src/server/wait-until.ts'
 import { sqlTables } from '../src/store/sql.ts'
 import { sqliteDb } from '../src/store/sqlite-db.ts'
-import { BOARD_URL, caller, PROJECT_ID, personToken, TEAM_ID, testAuth } from './harness.ts'
+import { BOARD_URL, caller, personToken, testAuth } from './harness.ts'
 
 describe('list reads', () => {
   it('start the tables catching up from the log, and answer at once', async () => {
     // A log from before the tables: posts no tables consumer has read.
     const log = a2Memory()
     const earlier = createServer({ contract: boardContract, store: log }).session(BOARD_SESSION)
-    const by = { actor: 'vercel:user:u_julian', principal: 'vercel:user:u_julian', profile: null }
+    const by = { actor: 'local:user:u_julian', principal: 'local:user:u_julian', profile: null }
     for (const [n, text] of ['one', 'two', 'three'].entries()) {
       await earlier.append({
         id: `post-${n}`,
@@ -46,21 +45,6 @@ describe('list reads', () => {
     expect(await tables.position()).toBe(3)
   })
 
-  it('keep their catch-up running after the response on Vercel, and run it on elsewhere', async () => {
-    const task = Promise.resolve()
-    expect(() => waitUntil(task)).not.toThrow()
-    const kept: Promise<unknown>[] = []
-    const context = Symbol.for('@vercel/request-context')
-    Reflect.set(globalThis, context, { get: () => ({ waitUntil: (task: Promise<unknown>) => void kept.push(task) }) })
-    try {
-      waitUntil(task)
-    } finally {
-      Reflect.deleteProperty(globalThis, context)
-    }
-    expect(kept).toHaveLength(1)
-    expect(kept[0]).toBe(task)
-  })
-
   it("keep the board session's place, whatever another session of its contract holds", async () => {
     const log = a2Memory()
     const tables = sqlTables(sqliteDb(':memory:'))
@@ -76,7 +60,7 @@ describe('list reads', () => {
     // Another session of the board's contract, further along, run through the same projection.
     const projection = tablesConsumer(tables)
     const other = createServer({ contract: boardContract, store: log, consumers: [projection] }).session('other')
-    const by = { actor: 'vercel:user:u_other', principal: 'vercel:user:u_other', profile: null }
+    const by = { actor: 'local:user:u_other', principal: 'local:user:u_other', profile: null }
     for (let n = 0; n < head + 5; n += 1) {
       await other.append({
         id: `other-${n}`,
@@ -97,7 +81,7 @@ describe('reads by ID', () => {
     // A log from before the tables: a thread, a reply, then a reaction on the root.
     const log = a2Memory()
     const earlier = createServer({ contract: boardContract, store: log }).session(BOARD_SESSION)
-    const by = { actor: 'vercel:user:u_julian', principal: 'vercel:user:u_julian', profile: null }
+    const by = { actor: 'local:user:u_julian', principal: 'local:user:u_julian', profile: null }
     const post = (id: string, text: string, re: number | null) => ({
       id, type: 'message.posted' as const,
       payload: { channel: 'dev', text, re, replyTo: null, thread: 'root', labels: {}, noSync: false, by, origin: null, from: null },
@@ -114,7 +98,7 @@ describe('reads by ID', () => {
     })
     const reader = caller(deployed.fetch, await personToken())
     const { body } = await reader('GET', '/messages/1')
-    expect(body.message.reactions).toEqual({ eyes: ['vercel:user:u_julian'] })
+    expect(body.message.reactions).toEqual({ eyes: ['local:user:u_julian'] })
     expect(body.replies.map((reply: { text: string }) => reply.text)).toEqual(['looking'])
   })
 

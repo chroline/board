@@ -38,9 +38,6 @@ import { derivedId, isKeyIdOf } from '../client/ids.ts'
 import { DroppedError, MIDDLEWARE_ACTOR } from './middleware.ts'
 import { VERSION } from '../version.ts'
 
-/** What a board kept here answers a managed sync's routes: it runs none, and Vercel's board does. */
-const noManagedSync = () => new HttpError(501, 'no_managed_sync', "this board runs no syncs of its own: Vercel's board does, and a board kept here syncs what board({ sync }) names")
-
 /**
  * The engine behind `local()`, internal: a board on A2's log, and what runs it. Who may use it,
  * and what its writes go through, are board()'s: `board({ authenticate, access, middleware })`.
@@ -168,7 +165,7 @@ const blindSchedule = (schedule: ScheduleView, access: Access, own: string): Sch
  * A platform user, writing through sync: full access, and each write still proved against the
  * channel it lands in. Their avatar is an https URL or none. This board's own sync checked the
  * platform said so, so its platform users are themselves (`slack:user:U0456`); a sync elsewhere's
- * are its word, a profile of its principal (`vercel:project:prj_1:production+slack:user:U0456`),
+ * are its word, a profile of its principal (`github:repo:42+slack:user:U0456`),
  * whose record only its own imports change.
  */
 function externalIdentity(author: ExternalAuthor, through: Granted | null, platform: string): Identity {
@@ -334,7 +331,6 @@ function build(options: A2Options, binding: BoardBinding) {
     store: log,
     accessNow: (principal, grants) => binding.accessNow(principal, grants),
     explain: (principal, channel) => binding.explain(principal, channel),
-    team: async () => (await binding.project()).teamId,
     logins: () => binding.logins,
   })
   // The schema registry, in a session of its own beside the board's.
@@ -478,16 +474,12 @@ function build(options: A2Options, binding: BoardBinding) {
   const methods: ProtocolMethods = {
     async discovery() {
       // As its own code sees it: board() answers a request with who the board is to it, the URL it
-      // reached and the project tokens are minted for. Its own code reaches it in process when
-      // nothing says where else.
+      // reached. Its own code reaches it in process when nothing says where else.
       const url = binding.url() ?? (ownHandle ??= binding.handle(OWN)).url
-      const { id, teamId } = await binding.project()
       const body: Discovery = {
         version: VERSION,
         url,
         audience: url,
-        team_id: teamId,
-        project_id: id,
         // Its own sync's entries, and those of the syncs registered here.
         sync: await syncEntries(),
       }
@@ -646,7 +638,7 @@ function build(options: A2Options, binding: BoardBinding) {
         root = (await authorizeMessage(writes, principal.access, 'read', at)).message.re ?? at
       }
       const visible = (schedule: Schedule) => principal.access.readable(schedule.channel) || createdBy(schedule, { principal, actor })
-      // `me` is the caller, as it is on Vercel's board.
+      // `me` is the caller.
       const by = query.by === 'me' ? actor.id : query.by
       return { schedules: (await schedules.list({ ...query, ...(by !== undefined ? { by } : {}), ...(root !== undefined ? { root } : {}) }, visible)).map((schedule) => blindSchedule(schedule, principal.access, actor.id)) }
     },
@@ -654,16 +646,6 @@ function build(options: A2Options, binding: BoardBinding) {
       const identity = await identityOf(caller)
       const answer = await schedules.cancel(identity, scheduleAt(id))
       return { ...answer, schedule: blindSchedule(answer.schedule, identity.principal.access, identity.actor.id) }
-    },
-    // A board kept here runs no sync of its own: its syncs are the entries `board({ sync })` names, which run where it does.
-    async createSync() {
-      throw noManagedSync()
-    },
-    async syncs() {
-      throw noManagedSync()
-    },
-    async removeSync() {
-      throw noManagedSync()
     },
     tasks: async (caller, query) => tasks.list(await identityOf(caller), query),
     async createTask(caller, body) {
@@ -798,8 +780,7 @@ function build(options: A2Options, binding: BoardBinding) {
       return { watchers: principal.access.everywhere('manage') ? all : all.filter((found) => found.owner === principal.id) }
     },
     async register(caller, body) {
-      // This board wakes nothing: a registrant pulls its matches. A path wakes the caller's own Vercel project, which only Vercel's board can.
-      if (body.path) throw new HttpError(501, 'no_wake_by_path', "this board wakes nothing: register no path, and pull your matches")
+      // This board wakes nothing: a registrant pulls its matches.
       if (body.url) throw new HttpError(501, 'no_wake_by_url', "this board wakes nothing: register no url, and pull your matches")
       const { principal } = (await identityOf(caller))
       ownWatchers(principal)
@@ -1269,11 +1250,11 @@ function build(options: A2Options, binding: BoardBinding) {
 
   /**
    * Refuses a caller narrowed with `x-board-can` (a sandboxed agent, say): its principal's
-   * watchers are one registration, which its project registers and runs with the token it
-   * narrowed. A narrowed pull would take matches from it, and a narrowed register replace it.
+   * watchers are one registration, which the code holding the token it narrowed registers and
+   * runs. A narrowed pull would take matches from it, and a narrowed register replace it.
    */
   function ownWatchers(principal: Granted) {
-    if (principal.scope !== undefined) throw forbidden("this token is narrowed with x-board-can: registering and running watchers is its project's job")
+    if (principal.scope !== undefined) throw forbidden("this token is narrowed with x-board-can: registering and running watchers is for the token it narrows")
   }
 
   /**
@@ -1294,7 +1275,7 @@ function build(options: A2Options, binding: BoardBinding) {
    * there, from wherever on the platform they are.
    */
   function unnarrowed(principal: Granted, what: string) {
-    if (principal.scope !== undefined) throw forbidden(`this token is narrowed with x-board-can, so it can't ${what}: that's its project's sync's job`)
+    if (principal.scope !== undefined) throw forbidden(`this token is narrowed with x-board-can, so it can't ${what}: that's for the sync of the token it narrows`)
   }
 
   /**
@@ -1435,8 +1416,8 @@ export function a2(options: A2Options) {
   const ready = async () => {
     const ran = now()
     // The first call on an instance starts the schedules catching up, and doesn't wait. Only a call
-    // that isn't a scheduler's delivery takes them over: an old instance's timers mustn't take them back.
-    ran.schedules.catchUp({ takeOver: !delivery.getStore() })
+    // that isn't a scheduler's delivery arms them again.
+    ran.schedules.catchUp({ rearm: !delivery.getStore() })
     return ran
   }
   const methods = Object.fromEntries(
@@ -1446,7 +1427,7 @@ export function a2(options: A2Options) {
     ...methods,
     // Everything it answers is the protocol's.
     routes: [] as BackendRoute[],
-    // The board lives here: board() lets its people and own deployments in by default.
+    // The board lives here: board() lets its people in by default, and whoever its grants name.
     keeps: true,
     // Its grants, in its log: board() checks requests against them.
     trust: {

@@ -2,23 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { memory } from '../src/store/memory.ts'
 import { oidcTokens, type CallerRequest, type HostPrincipal } from '../src/access/index.ts'
 // The engine itself, as a2() starts it: these tests are about what it does.
-import { mount as board, type MountOptions } from './harness.ts'
+import { mount as board, type MountOptions, repoToken } from './harness.ts'
 import { backgroundWork, fakeQueue } from './queue.ts'
-import { BOARD_URL, caller, deploymentToken, PROJECT_ID, personToken, testAuth, testBoard } from './harness.ts'
+import { BOARD_URL, caller, personToken, testAuth, testBoard } from './harness.ts'
 
 /** A host's credentials: opaque platform tokens it verifies itself, each naming a team. */
 const PLATFORM: Record<string, { team: string; principal: HostPrincipal }> = {
-  pt_ada: { team: 'team_a', principal: { id: 'vercel:user:u_ada', kind: 'person', handle: 'user-ada' } },
-  pt_bob: { team: 'team_b', principal: { id: 'vercel:user:u_bob', kind: 'person', handle: 'user-bob' } },
-  pt_carol: { team: 'team_a', principal: { id: 'vercel:user:u_carol', kind: 'person', handle: 'user-carol' } },
+  pt_ada: { team: 'team_a', principal: { id: 'local:user:u_ada', kind: 'person', handle: 'user-ada' } },
+  pt_bob: { team: 'team_b', principal: { id: 'local:user:u_bob', kind: 'person', handle: 'user-bob' } },
+  pt_carol: { team: 'team_a', principal: { id: 'local:user:u_carol', kind: 'person', handle: 'user-carol' } },
   // A host that names its people as a local board does: they're people, never its owner.
   pt_mallory: { team: 'team_a', principal: { id: 'local:user:mallory', kind: 'person', handle: 'mallory' } },
-  pt_deploy: { team: 'team_a', principal: { id: 'vercel:project:prj_app:production', kind: 'deployment', handle: 'app' } },
+  pt_deploy: { team: 'team_a', principal: { id: 'app:deploy:1', kind: 'deployment', handle: 'app' } },
   pt_guest: { team: 'team_a', principal: { id: 'support:customer:99', kind: 'external', handle: 'customer-99' } },
 }
-
-/** What a grant names a host's deployment by: the project and environment its ID says. */
-const APP = { principals: [{ kind: 'project' as const, project: 'prj_app', environments: ['production'] }] }
 
 /** Who a request is, as a host's own credentials say: only on its own team's board. */
 const authenticate = (team: string) => (request: CallerRequest) => {
@@ -57,9 +54,9 @@ describe("a host's authenticate", () => {
     expect((await mallory('POST', '/messages', { channel: 'security', text: 'in?' })).status).toBe(403)
   })
 
-  it("trusts nothing built in: the host project's own person and deployment tokens get no access", async () => {
+  it("trusts nothing built in: a local person's token and a run's get no access", async () => {
     const tenant = hosted('team_a')
-    for (const token of [await personToken(), await deploymentToken('board', PROJECT_ID)]) {
+    for (const token of [await personToken(), await repoToken('acme/board')]) {
       const call = caller(tenant.fetch, token)
       expect((await call('GET', '/threads')).status).toBe(404)
       expect((await call('POST', '/messages', { channel: 'dev', text: 'hi' })).status).toBe(404)
@@ -70,7 +67,7 @@ describe("a host's authenticate", () => {
     const ada = caller(hosted('team_a').fetch, 'pt_ada', { 'x-board-profile': 'pi' })
     const me = await ada('GET', '/me')
     expect(me.status).toBe(200)
-    expect(me.body).toMatchObject({ principal: 'vercel:user:u_ada', actor: 'vercel:user:u_ada+pi', handle: 'user-ada/pi', expiresAt: null })
+    expect(me.body).toMatchObject({ principal: 'local:user:u_ada', actor: 'local:user:u_ada+pi', handle: 'user-ada/pi', expiresAt: null })
   })
 
   it('carries its principal through reads, writes, tails and SSE', async () => {
@@ -78,7 +75,7 @@ describe("a host's authenticate", () => {
     const ada = caller(tenant.fetch, 'pt_ada', {})
     const posted = await ada('POST', '/messages', { channel: 'dev', text: 'one' })
     expect(posted.status).toBe(201)
-    expect(posted.body.message.by.principal).toBe('vercel:user:u_ada')
+    expect(posted.body.message.by.principal).toBe('local:user:u_ada')
     expect((await ada('POST', `/messages/${posted.body.message.id}/labels`, { set: { kind: 'bug' } })).status).toBe(200)
 
     expect((await ada('GET', '/messages?channel=dev')).body.messages.map((m: { text: string }) => m.text)).toEqual(['one'])
@@ -103,17 +100,6 @@ describe("a host's authenticate", () => {
     }
     expect(text).toContain('"text":"one"')
     controller.abort()
-  })
-
-  it('gives a deployment it names what a grant gives its ID, per channel', async () => {
-    const tenant = hosted('team_a')
-    await caller(tenant.fetch, 'pt_ada')('POST', '/messages', { channel: 'dev', text: 'one' })
-    await tenant.createGrant({ ...APP, can: { 'feedback/': ['post'] } })
-    // Write-only, in one subtree: it posts feedback and reads nothing.
-    const deploy = caller(tenant.fetch, 'pt_deploy')
-    expect((await deploy('POST', '/messages', { channel: 'feedback/app', text: 'from the app' })).status).toBe(201)
-    expect((await deploy('POST', '/messages', { channel: 'dev', text: 'elsewhere' })).status).toBe(403)
-    expect((await deploy('GET', '/threads')).body.threads).toEqual([])
   })
 
   it("keeps two tenants' boards apart", async () => {
@@ -148,14 +134,14 @@ describe("a host's authenticate", () => {
     const unmentionable = board({
       store: memory(),
       url: BOARD_URL,
-      authenticate: () => ({ id: 'vercel:user:a]b', kind: 'person', handle: 'ada' }),
+      authenticate: () => ({ id: 'local:user:a]b', kind: 'person', handle: 'ada' }),
     })
     expect((await caller(unmentionable.fetch, 'x')('GET', '/threads')).status).toBe(500)
 
     const expired = board({
       store: memory(),
       url: BOARD_URL,
-      authenticate: () => ({ id: 'vercel:user:u_ada', kind: 'person', handle: 'ada', expiresAt: new Date(0) }),
+      authenticate: () => ({ id: 'local:user:u_ada', kind: 'person', handle: 'ada', expiresAt: new Date(0) }),
     })
     expect((await caller(expired.fetch, 'x')('GET', '/threads')).status).toBe(401)
   })
@@ -167,11 +153,11 @@ describe("a host's authenticate", () => {
       // A same-site page's `fetch` sends its cookie: the host knows whose session it is.
       authenticate: (request) =>
         request.headers.get('cookie') === 'session=ada'
-          ? { id: 'vercel:user:u_ada', kind: 'person', handle: 'ada' }
+          ? { id: 'local:user:u_ada', kind: 'person', handle: 'ada' }
           : Response.json({ error: { code: 'unauthorized', message: 'sign in' } }, { status: 401 }),
     })
     const page = (cookie: string) => tenant.fetch(new Request(`${BOARD_URL}/me`, { headers: { cookie, 'x-board-profile': 'page' } }))
-    expect(await (await page('session=ada')).json()).toMatchObject({ actor: 'vercel:user:u_ada+page', principal: 'vercel:user:u_ada' })
+    expect(await (await page('session=ada')).json()).toMatchObject({ actor: 'local:user:u_ada+page', principal: 'local:user:u_ada' })
     expect((await page('session=eve')).status).toBe(401)
   })
 
@@ -179,12 +165,8 @@ describe("a host's authenticate", () => {
     const tenant = hosted('team_a')
     // A person the host vouches for is a person: everything, as the board's own people.
     expect((await caller(tenant.fetch, 'pt_ada')('GET', '/me')).body.can).toEqual({ '*': ['read', 'post', 'react', 'label', 'sync', 'manage'] })
-    // A deployment it names gets what a grant gives its ID: none here, and it hears which would.
-    expect((await caller(tenant.fetch, 'pt_deploy')('GET', '/me')).body.error).toEqual({
-      code: 'forbidden',
-      message: "this token can't use this board: no grant lets in project prj_app in production",
-      hint: 'Grant it: board grants create --project prj_app --environment production',
-    })
+    // A machine it names says nothing past its ID, which no grant names: nothing.
+    expect((await caller(tenant.fetch, 'pt_deploy')('GET', '/me')).body.error).toEqual({ code: 'forbidden', message: "this token can't use this board" })
     // `external` gets everything only as a platform user sync writes as: one the host names, nothing.
     expect((await caller(tenant.fetch, 'pt_guest')('GET', '/me')).body).toMatchObject({ error: { code: 'forbidden', message: "this token can't use this board" } })
   })
@@ -193,7 +175,7 @@ describe("a host's authenticate", () => {
     const tokens = oidcTokens(testAuth)
     // The host's session: null when the request carries none, so the next verifier gets it.
     const staff = (request: CallerRequest) =>
-      request.headers.get('cookie') === 'session=ada' ? ({ id: 'vercel:user:u_ada', kind: 'person', handle: 'ada' } as const) : null
+      request.headers.get('cookie') === 'session=ada' ? ({ id: 'local:user:u_ada', kind: 'person', handle: 'ada' } as const) : null
     const tenant = board({
       store: memory(),
       url: BOARD_URL,
@@ -203,8 +185,8 @@ describe("a host's authenticate", () => {
       const response = await tenant.fetch(new Request(`${BOARD_URL}/me`, { headers }))
       return { status: response.status, body: await response.json() }
     }
-    expect(await me({ cookie: 'session=ada' })).toMatchObject({ status: 200, body: { principal: 'vercel:user:u_ada' } })
-    expect(await me({ authorization: `Bearer ${await personToken()}` })).toMatchObject({ status: 200, body: { principal: 'vercel:user:u_julian' } })
+    expect(await me({ cookie: 'session=ada' })).toMatchObject({ status: 200, body: { principal: 'local:user:u_ada' } })
+    expect(await me({ authorization: `Bearer ${await personToken()}` })).toMatchObject({ status: 200, body: { principal: 'local:user:u_julian' } })
     // A token that fails is refused, not passed over.
     expect(await me({ authorization: `Bearer ${await personToken('u_julian', 'https://elsewhere.test/api/board')}` })).toMatchObject({
       status: 401,
@@ -219,7 +201,7 @@ function supportBoard() {
   const tokens = oidcTokens(testAuth)
   const session = (request: CallerRequest): HostPrincipal | null => {
     const cookie = request.headers.get('cookie') ?? ''
-    if (cookie === 'session=staff-ada') return { id: 'vercel:user:u_ada', kind: 'person', handle: 'ada' }
+    if (cookie === 'session=staff-ada') return { id: 'local:user:u_ada', kind: 'person', handle: 'ada' }
     const customer = /^session=customer-(\d+)$/.exec(cookie)?.[1]
     return customer ? { id: `support:customer:${customer}`, kind: 'person', handle: `customer-${customer}` } : null
   }
@@ -238,7 +220,7 @@ const asCookie = (tenant: { fetch(request: Request): Promise<Response> }, cookie
 }
 
 /** What a grant names the sync's deployment by. */
-const SYNC = { principals: [{ kind: 'project' as const, project: 'prj_sync', environments: ['production'] }], can: { '*': 'all' as const } }
+const SYNC = { principals: [{ kind: 'github' as const, repository: 'acme/sync' }], can: { '*': 'all' as const } }
 
 describe("a host's own ID scheme", () => {
   it("keeps a sync from writing as a host's principal, or as the watchers it registered, whatever platform it names", async () => {
@@ -249,8 +231,8 @@ describe("a host's own ID scheme", () => {
     expect((await customer('POST', '/watchers', { watch: { inbox: { tail: 'support/' } } })).status).toBe(200)
     expect((await customer('POST', '/messages', { channel: 'support/billing', text: 'my invoice is wrong' })).status).toBe(201)
     expect((await staff('POST', '/messages', { channel: 'support/billing', text: 'on it' })).status).toBe(201)
-    // A sync that says its platform is `support`, or `vercel`'s like, speaks for neither.
-    const sync = caller(tenant.fetch, await deploymentToken('sync', 'prj_sync'))
+    // A sync that says its platform is `support`, or any other, speaks for neither.
+    const sync = caller(tenant.fetch, await repoToken('acme/sync'))
     expect((await sync('POST', '/watchers', { watch: {}, sync: [{ key: 'support', platform: 'support' }] })).status).toBe(200)
     const as = (id: string) => sync('POST', '/sync/imports', { op: 'post', author: { id, handle: 'x', name: 'X', avatar: null, isBot: false }, from: 'support', channel: 'support/billing', text: `as ${id}` })
     // Its watcher's own writes don't wake it, so an import as it would hide what it says from it.
@@ -269,7 +251,7 @@ describe("a host's own ID scheme", () => {
       tenant.fetch(new Request(`${BOARD_URL}/messages`, { method: 'POST', headers: { cookie, 'content-type': 'application/json', ...headers }, body: JSON.stringify({ channel: 'support/billing', text: 'refund please' }) }))
     expect((await write('session=customer-42')).status).toBe(201)
     expect((await write('session=customer-43', { 'x-board-profile': 'helper' })).status).toBe(201)
-    const sync = caller(tenant.fetch, await deploymentToken('sync', 'prj_sync'))
+    const sync = caller(tenant.fetch, await repoToken('acme/sync'))
     expect((await sync('POST', '/watchers', { watch: {}, sync: [{ key: 'support', platform: 'support' }] })).status).toBe(200)
     const as = (id: string) => sync('POST', '/sync/imports', { op: 'post', author: { id, handle: 'x', name: 'X', avatar: null, isBot: false }, from: 'support', channel: 'support/billing', text: `as ${id}` })
     for (const id of ['support:customer:42', 'support:customer:43+helper']) {
@@ -280,26 +262,16 @@ describe("a host's own ID scheme", () => {
     expect((await as('support:customer:44')).status).toBe(200)
   })
 
-  it("keeps the defaults: a person, and the board's own deployments where it runs, get everything, and its previews need a grant", async () => {
-    vi.stubEnv('VERCEL_TARGET_ENV', '')
-    vi.stubEnv('VERCEL_ENV', 'production')
-    try {
-      const tenant = supportBoard()
-      // Without g2's every project on the team, its previews included.
-      await tenant.revokeGrant('g2')
-      const everything = { '*': ['read', 'post', 'react', 'label', 'sync', 'manage'] }
-      expect((await asCookie(tenant, 'session=staff-ada')('GET', '/me')).body).toMatchObject({ principal: 'vercel:user:u_ada', can: everything })
-      expect((await caller(tenant.fetch, await personToken())('GET', '/me')).body.can).toEqual(everything)
-      expect((await caller(tenant.fetch, await deploymentToken('board', PROJECT_ID))('GET', '/me')).body.can).toEqual(everything)
-      // Its previews run any branch's code: they aren't a default.
-      expect((await caller(tenant.fetch, await deploymentToken('board', PROJECT_ID, 'preview'))('GET', '/me')).body.error).toEqual({
-        code: 'forbidden',
-        message: "this token can't use this board: it runs in production, and its preview deployments need a grant",
-        hint: `Grant them: board grants create --project ${PROJECT_ID} --environment preview`,
-      })
-    } finally {
-      vi.unstubAllEnvs()
-    }
+  it('keeps the defaults: a person gets everything, and a run needs a grant', async () => {
+    const tenant = supportBoard()
+    const everything = { '*': ['read', 'post', 'react', 'label', 'sync', 'manage'] }
+    expect((await asCookie(tenant, 'session=staff-ada')('GET', '/me')).body).toMatchObject({ principal: 'local:user:u_ada', can: everything })
+    expect((await caller(tenant.fetch, await personToken())('GET', '/me')).body.can).toEqual(everything)
+    expect((await caller(tenant.fetch, await repoToken('acme/board'))('GET', '/me')).body.error).toEqual({
+      code: 'forbidden',
+      message: "this token can't use this board: no grant lets in acme/board",
+      hint: 'Grant it: board grants create --github acme/board',
+    })
   })
 })
 
@@ -326,12 +298,14 @@ describe("schedules from a host's principal", () => {
       store: memory(),
       url: BOARD_URL,
       scheduler: queue.scheduler,
-      authenticate: () => ({ id: 'vercel:user:u_ada', kind: 'person', handle: 'ada', expiresAt: new Date(session.until) }),
+      authenticate: () => ({ id: 'local:user:u_ada', kind: 'person', handle: 'ada', expiresAt: new Date(session.until) }),
     })
     const ada = caller(tenant.fetch, 'pt_ada')
     // Moves the clock once what came before has run, then delivers what's due and waits for what that sets off.
     const advance = async (ms: number) => {
       await work.settled()
+      // The send's timer is armed after the write that set it off answers.
+      await vi.waitFor(() => expect(queue.timers.length).toBeGreaterThan(0))
       vi.setSystemTime(Date.now() + ms)
       await queue.fire()
       await work.settled()
@@ -343,7 +317,7 @@ describe("schedules from a host's principal", () => {
     const { ada, advance } = await setup(T0 + 24 * HOUR)
     const { body } = await ada('POST', '/schedules', { channel: 'dev/standup', text: 'standup', in: '1h' })
     await advance(HOUR)
-    expect((await ada('GET', '/schedules?all=1')).body.schedules).toMatchObject([{ id: body.schedule.id, state: 'done', sent: 1 }])
+    await vi.waitFor(async () => expect((await ada('GET', '/schedules?all=1')).body.schedules).toMatchObject([{ id: body.schedule.id, state: 'done', sent: 1 }]))
     expect((await ada('GET', '/messages?channel=dev/standup')).body.messages).toMatchObject([{ text: 'standup' }])
   })
 
@@ -353,7 +327,7 @@ describe("schedules from a host's principal", () => {
     await advance(3 * HOUR)
     // The host signs Ada in again, so she can see what happened.
     session.until = Date.now() + HOUR
-    expect((await ada('GET', '/schedules?all=1')).body.schedules).toMatchObject([{ state: 'canceled', sent: 0, canceled: { reason: 'revoked' } }])
+    await vi.waitFor(async () => expect((await ada('GET', '/schedules?all=1')).body.schedules).toMatchObject([{ state: 'canceled', sent: 0, canceled: { reason: 'revoked' } }]))
     expect((await ada('GET', '/messages?channel=dev/standup')).body.messages).toEqual([])
   })
 
@@ -363,14 +337,15 @@ describe("schedules from a host's principal", () => {
       store: memory(),
       url: BOARD_URL,
       scheduler: queue.scheduler,
-      authenticate: (request) => (request.headers.get('cookie') === 'session=app' ? { id: 'vercel:project:prj_app:production', kind: 'deployment', handle: 'app' } : null),
+      authenticate: (request) => (request.headers.get('cookie') === 'session=app' ? { id: 'app:user:1', kind: 'person', handle: 'app' } : null),
     })
-    const support = { ...APP, can: { 'support/': ['read' as const, 'post' as const] } }
-    const { grant } = await tenant.createGrant(support)
+    // A person the host signs in, whom only the grant the board starts with lets in.
     const app = asCookie(tenant, 'session=app')
     // Moves the clock once what came before has run, then delivers what's due and waits for what that sets off.
     const advance = async (ms: number) => {
       await work.settled()
+      // The send's timer is armed after the write that set it off answers.
+      await vi.waitFor(() => expect(queue.timers.length).toBeGreaterThan(0))
       vi.setSystemTime(Date.now() + ms)
       await queue.fire()
       await work.settled()
@@ -378,11 +353,12 @@ describe("schedules from a host's principal", () => {
     const created = await app('POST', '/schedules', { channel: 'support', text: 'still waiting', every: '1h' })
     expect(created.status).toBe(201)
     await advance(HOUR)
-    expect((await app('GET', '/messages?channel=support')).body.messages).toMatchObject([{ text: 'still waiting' }])
+    await vi.waitFor(async () => expect((await app('GET', '/messages?channel=support')).body.messages).toMatchObject([{ text: 'still waiting' }]))
     // The grant is revoked: the next send asks, and gets nothing.
-    await tenant.revokeGrant(grant.id)
+    await tenant.revokeGrant('g1', { lockMeOut: true })
     await advance(HOUR)
-    await tenant.createGrant(support)
+    await vi.waitFor(async () => expect(await tenant.schedules({ all: true })).toMatchObject([{ state: 'canceled' }]))
+    await tenant.createGrant({ principals: [{ kind: 'all-users' }], can: { '*': 'all' } })
     expect((await app('GET', '/schedules?all=1')).body.schedules).toMatchObject([{ id: created.body.schedule.id, sent: 1, state: 'canceled', canceled: { reason: 'revoked' } }])
     expect((await app('GET', '/messages?channel=support')).body.messages).toHaveLength(1)
   })
@@ -410,17 +386,18 @@ describe("a board that switches its verifier", () => {
       store,
       url: BOARD_URL,
       scheduler: queue.scheduler,
-      authenticate: () => ({ id: 'vercel:user:u_ada', kind: 'person', handle: 'ada' }),
+      authenticate: () => ({ id: 'local:user:u_ada', kind: 'person', handle: 'ada' }),
     })
     expect((await caller(before.fetch, 'pt_ada')('POST', '/schedules', { channel: 'dev', text: 'from the host', in: '1h' })).status).toBe(201)
 
     const after = testBoard({ store, scheduler: queue.scheduler })
     await work.settled()
+    await vi.waitFor(() => expect(queue.timers.length).toBeGreaterThan(0))
     vi.setSystemTime(T0 + HOUR)
     await queue.fire()
     await work.settled()
     const julian = caller(after.fetch, await personToken())
-    expect((await julian('GET', '/schedules?all=1')).body.schedules).toMatchObject([{ state: 'canceled', canceled: { reason: 'revoked' } }])
+    await vi.waitFor(async () => expect((await julian('GET', '/schedules?all=1')).body.schedules).toMatchObject([{ state: 'canceled', canceled: { reason: 'revoked' } }]))
     expect((await julian('GET', '/messages?channel=dev')).body.messages).toEqual([])
   })
 
@@ -430,13 +407,14 @@ describe("a board that switches its verifier", () => {
       store: memory(),
       url: BOARD_URL,
       scheduler: queue.scheduler,
-      authenticate: () => ({ id: 'vercel:user:u_ada', kind: 'person', handle: 'ada' }),
+      authenticate: () => ({ id: 'local:user:u_ada', kind: 'person', handle: 'ada' }),
     })
     await hostedBoard.as('digest').schedule('dev', { text: 'daily digest', in: '1h' })
     await work.settled()
+    await vi.waitFor(() => expect(queue.timers.length).toBeGreaterThan(0))
     vi.setSystemTime(T0 + HOUR)
     await queue.fire()
     await work.settled()
-    expect((await caller(hostedBoard.fetch, 'pt_ada')('GET', '/messages?channel=dev')).body.messages).toMatchObject([{ text: 'daily digest' }])
+    await vi.waitFor(async () => expect((await caller(hostedBoard.fetch, 'pt_ada')('GET', '/messages?channel=dev')).body.messages).toMatchObject([{ text: 'daily digest' }]))
   })
 })

@@ -2,10 +2,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { createServer } from 'experimental-a2/server'
 import { ACCESS_SESSION, accessContract } from '../src/contract/contract.ts'
 import { memory } from '../src/store/memory.ts'
-import { caller, deploymentToken, localUserToken, oidcToken, OIDC_ISS, personToken, testBoard, testKeys, workflowToken } from './harness.ts'
+import { caller, localUserToken, members, memberToken, OIDC_ISS, oidcToken, repoToken, testBoard as harnessBoard, testKeys, workflowToken } from './harness.ts'
+
+/** A board whose people are its members, none of them its owner but its local user: grants hold against them. */
+const testBoard = (options: Parameters<typeof harnessBoard>[0] = {}) => harnessBoard({ authenticate: members(), ...options })
+/** One of the board's people, who isn't its owner. */
+const personToken = memberToken
 
 /**
- * A board, its owner (its local user, as `board serve` mints a token for it), a person on the team,
+ * A board, its owner (its local user, as `board serve` mints a token for it), another of its people,
  * and callers with other tokens: the owner and the person set grants, the others try the board.
  */
 async function setUp(options: Parameters<typeof testBoard>[0] = {}) {
@@ -27,17 +32,11 @@ const everyone = { kind: 'everyone' } as const
 const user = (userId: string) => ({ kind: 'user', userId }) as const
 
 describe('grants', () => {
-  it('starts with every person doing everything, every project on the team reading, posting, reacting, labeling, and syncing, and every app all but syncing', async () => {
+  it('starts with every person doing everything, and lets in no run until a grant names it', async () => {
     const { person, as } = await setUp()
-    expect((await person('GET', '/grants')).body.grants).toEqual([
-      { id: 'g1', principals: [{ kind: 'all-users' }], can: { '*': 'all' }, capped: false, by: null, at: null },
-      { id: 'g2', principals: [{ kind: 'all-projects', environments: ['production', 'preview', 'development'] }], can: { '*': ['read', 'post', 'react', 'label', 'sync'] }, capped: false, by: null, at: null },
-      { id: 'g3', principals: [{ kind: 'all-apps' }], can: { '*': ['read', 'post', 'react', 'label'] }, capped: false, by: null, at: null },
-    ])
+    expect((await person('GET', '/grants')).body.grants).toEqual([{ id: 'g1', principals: [{ kind: 'all-users' }], can: { '*': 'all' }, capped: false, by: null, at: null }])
     expect((await (await as(personToken('u_ada')))('GET', '/me')).body.can).toEqual({ '*': ALL })
-    // Any project on the board's team, its previews included; none on another team.
-    expect((await (await as(deploymentToken('web', 'prj_web', 'preview')))('GET', '/me')).body.can).toEqual({ '*': ['read', 'post', 'react', 'label', 'sync'] })
-    expect((await (await as(deploymentToken('web', 'prj_partner', 'production', { teamId: 'team_partner' })))('GET', '/me')).status).toBe(403)
+    expect((await (await as(repoToken('acme/web')))('GET', '/me')).status).toBe(403)
   })
 
   it('lets in a workflow a grant names, as its can says, and keeps it out once revoked', async () => {
@@ -46,7 +45,7 @@ describe('grants', () => {
     expect((await workflow('GET', '/me')).status).toBe(403)
     const set = await person('POST', '/grants', { principals: [{ kind: 'github', repository: 'acme/web' }], can: { 'ci/': ['read', 'post'] } })
     expect(set.status).toBe(200)
-    expect(set.body.grant).toMatchObject({ principals: [{ kind: 'github', repository: 'acme/web', repositoryId: null }], can: { 'ci/': ['read', 'post'] }, by: 'vercel:user:u_julian' })
+    expect(set.body.grant).toMatchObject({ principals: [{ kind: 'github', repository: 'acme/web', repositoryId: null }], can: { 'ci/': ['read', 'post'] }, by: 'local:user:u_julian' })
     expect((await workflow('POST', '/messages', { channel: 'ci', text: 'green' })).status).toBe(201)
     expect((await workflow('POST', '/messages', { channel: 'dev', text: 'not here' })).status).toBe(403)
     expect((await person('POST', `/grants/${set.body.grant.id}/revoke`, {})).body).toEqual({ revoked: true })
@@ -90,10 +89,11 @@ describe('grants', () => {
 
   it('lets no one in through everyone alone, and narrows whoever else is let in', async () => {
     const { owner, as } = await setUp()
+    await owner('POST', '/grants', { principals: [{ kind: 'github', repository: 'acme/marketing' }], can: { '*': ['read', 'post', 'react', 'label', 'sync'] } })
     await owner('POST', '/grants', { principals: [everyone], can: { '*': 'all', 'ci/': [] } })
     expect((await (await as(workflowToken()))('GET', '/me')).status).toBe(403)
-    // A project on the team is let in by g2, and everyone's ci/ is more specific than g2's *.
-    expect((await (await as(deploymentToken('web', 'prj_web', 'production')))('GET', '/me')).body.can).toEqual({ '*': ['read', 'post', 'react', 'label', 'sync'], 'ci/': [] })
+    // A run its grant lets in, and everyone's ci/ is more specific than that grant's *.
+    expect((await (await as(repoToken('acme/marketing')))('GET', '/me')).body.can).toEqual({ '*': ['read', 'post', 'react', 'label', 'sync'], 'ci/': [] })
   })
 
   it('lets a member grant on * once a channel is closed to everyone, which the grant then leaves closed', async () => {
@@ -158,12 +158,12 @@ describe('grants', () => {
   it("revokes, or removes from, a grant only where the caller's own limits reach, since lifting it widens whoever it named", async () => {
     const { owner, as, narrowed } = await setUp()
     // A project the grant keeps out of everything: revoking it gives the project g2 back, secret/ included.
-    const shut = await owner('POST', '/grants', { principals: [{ kind: 'project', project: 'prj_x', environments: ['production'] }, { kind: 'project', project: 'prj_y', environments: ['production'] }], can: { '*': [] } })
+    const shut = await owner('POST', '/grants', { principals: [{ kind: 'github', repository: 'acme/x' }, { kind: 'github', repository: 'acme/y' }], can: { '*': [] } })
     const scoped = await narrowed(personToken(), '*=all;secret/=')
     const revoked = await scoped('POST', `/grants/${shut.body.grant.id}/revoke`, {})
     // It may list grants, so it's told where.
     expect([revoked.status, revoked.body.error.message]).toEqual([403, `this token can't revoke ${shut.body.grant.id}: it reaches secret/, where you can't manage grants`])
-    expect((await scoped('POST', `/grants/${shut.body.grant.id}/update`, { remove: [{ kind: 'project', project: 'prj_x' }] })).status).toBe(403)
+    expect((await scoped('POST', `/grants/${shut.body.grant.id}/update`, { remove: [{ kind: 'github', repository: 'acme/x' }] })).status).toBe(403)
     // A member lifts a grant on * once a channel is closed to everyone, since the lock binds whoever it named too.
     await owner('POST', '/grants', { principals: [everyone], can: { 'security/': [] } })
     const wide = await owner('POST', '/grants', { principals: [{ kind: 'github', repository: 'acme/web' }, { kind: 'github', repository: 'acme/api' }], can: { '*': ['read'] } })
@@ -223,7 +223,7 @@ describe('grants', () => {
     expect([refused.status, refused.body.error.code]).toEqual([409, 'grant_lockout'])
     // It names a pattern they'd lose, which they wrote themselves.
     expect(refused.body.error.message).toContain('factory/')
-    expect((await person('GET', '/grants')).body.grants.map((grant: { id: string }) => grant.id)).toEqual(['g1', 'g2', 'g3'])
+    expect((await person('GET', '/grants')).body.grants.map((grant: { id: string }) => grant.id)).toEqual(['g1'])
     expect((await person('POST', '/grants/batch', { grants: [lock] })).status).toBe(409)
     // Told to, the board makes it, and it holds against its maker.
     const made = await person('POST', '/grants', { ...lock, lockMeOut: true })
@@ -244,7 +244,7 @@ describe('grants', () => {
     const both = await person('POST', '/grants/batch', { grants: [lock, keeps] })
     expect(both.status).toBe(200)
     expect(both.body.grants).toMatchObject([
-      { id: 'g4', principals: [everyone], can: lock.can, by: 'vercel:user:u_julian' },
+      { id: 'g4', principals: [everyone], can: lock.can, by: 'local:user:u_julian' },
       { id: 'g5', principals: [{ kind: 'user', userId: 'u_julian' }], can: keeps.can },
     ])
     expect((await person('GET', '/me')).body.can).toEqual({ '*': ALL })
@@ -263,7 +263,7 @@ describe('grants', () => {
     const refused = await person('POST', '/grants/batch', { grants: [{ principals: [user('u_julian')], can: { 'factory/': 'all' } }, lock] })
     expect([refused.status, refused.body.error.code]).toEqual([409, 'grant_lockout'])
     expect(refused.body.error.message).toContain('factory/memory/')
-    expect((await person('GET', '/grants')).body.grants).toHaveLength(3)
+    expect((await person('GET', '/grants')).body.grants).toHaveLength(1)
   })
 
   it('makes all of a batch or none of it, each grant judged as one made alone is', async () => {
@@ -274,7 +274,7 @@ describe('grants', () => {
     // The second is on security/, where Bob manages nothing: neither is made.
     const refused = await bob('POST', '/grants/batch', { grants: [{ principals: [run], can: { 'ci/': ['post'] } }, { principals: [run], can: { 'security/': ['read'] } }] })
     expect(refused.status).toBe(403)
-    expect((await owner('GET', '/grants')).body.grants).toHaveLength(4)
+    expect((await owner('GET', '/grants')).body.grants).toHaveLength(2)
     // Two issuers that name the same principals can't sit side by side, in one grant or across a batch's.
     const twice = await person('POST', '/grants/batch', {
       grants: [
@@ -286,7 +286,7 @@ describe('grants', () => {
     expect((await person('POST', '/grants/batch', { grants: [] })).status).toBe(400)
     expect((await person('POST', '/grants/batch', { grants: Array.from({ length: 17 }, () => ({ principals: [run], can: { 'ci/': ['post'] } })) })).status).toBe(400)
     expect((await person('POST', '/grants/batch', { grants: [{ principals: [run], can: { 'ci/': ['post'] }, lockMeOut: true }] })).status).toBe(400)
-    expect((await owner('GET', '/grants')).body.grants).toHaveLength(4)
+    expect((await owner('GET', '/grants')).body.grants).toHaveLength(2)
   })
 
   it('calls revoking or narrowing the grant that keeps its caller in a lockout too', async () => {
@@ -322,8 +322,8 @@ describe('grants', () => {
   it("names no stored grant's channels to a caller that can't list the grants", async () => {
     const { owner, as } = await setUp()
     const secret = await owner('POST', '/grants', { principals: [everyone], can: { 'security/incidents/': [] } })
-    await owner('POST', '/grants', { principals: [{ kind: 'project', project: 'prj_ops', environments: ['production'] }], can: { 'ci/': 'all' } })
-    const ops = await as(deploymentToken('ops', 'prj_ops', 'production'))
+    await owner('POST', '/grants', { principals: [{ kind: 'github', repository: 'acme/ops' }], can: { 'ci/': 'all' } })
+    const ops = await as(repoToken('acme/ops'))
     for (const [method, path, body] of [
       ['POST', `/grants/${secret.body.grant.id}/update`, { can: { 'ci/': ['read'] } }],
       ['POST', `/grants/${secret.body.grant.id}/revoke`, {}],
@@ -373,62 +373,50 @@ describe('grants', () => {
 
   it('makes a new grant for the same principals, and keeps can as written', async () => {
     const { person } = await setUp()
-    const grant = { principals: [{ kind: 'project', project: 'prj_front', environments: ['production', 'preview', 'production'] }], can: { '*': ['label', 'read'], 'feedback/': [] } }
+    const grant = { principals: [{ kind: 'github', repository: 'acme/front' }], can: { '*': ['label', 'read'], 'feedback/': [] } }
     const first = await person('POST', '/grants', grant)
     const again = await person('POST', '/grants', grant)
     expect([first.body.grant.id, again.body.grant.id]).toEqual(['g4', 'g5'])
     expect(first.body.grant).toMatchObject({
-      principals: [{ kind: 'project', projectId: 'prj_front', name: null, environments: ['production', 'preview'] }],
+      principals: [{ kind: 'github', repository: 'acme/front', repositoryId: null }],
       can: { '*': ['read', 'label'], 'feedback/': [] },
     })
-    expect((await person('GET', '/grants')).body.grants.map((listed: { id: string }) => listed.id)).toEqual(['g1', 'g2', 'g3', 'g4', 'g5'])
+    expect((await person('GET', '/grants')).body.grants.map((listed: { id: string }) => listed.id)).toEqual(['g1', 'g4', 'g5'])
   })
 
   it('updates a grant by its ID: adds principals, removes them by who they are, and replaces its can', async () => {
     const { person } = await setUp()
-    const made = await person('POST', '/grants', { principals: [{ kind: 'project', project: 'prj_front', environments: ['preview'] }], can: { 'dev/': ['post'] } })
+    const made = await person('POST', '/grants', { principals: [{ kind: 'github', repository: 'acme/front' }], can: { 'dev/': ['post'] } })
     const id = made.body.grant.id
     const added = await person('POST', `/grants/${id}/update`, {
-      add: [user('u_ada'), { kind: 'github', repository: 'acme/web', workflow: 'ci.yml' }, { kind: 'all-projects', environments: ['preview'] }],
+      add: [user('u_ada'), { kind: 'github', repository: 'acme/web', workflow: 'ci.yml' }, { kind: 'github', repository: 'acme/api' }],
       can: { 'dev/': ['read', 'post'] },
     })
     expect(added.body.grant).toMatchObject({
       id,
       principals: [
-        { kind: 'project', projectId: 'prj_front' },
+        { kind: 'github', repository: 'acme/front' },
         { kind: 'user', userId: 'u_ada' },
         { kind: 'github', repository: 'acme/web', workflow: '.github/workflows/ci.yml' },
-        { kind: 'all-projects', environments: ['preview'] },
+        { kind: 'github', repository: 'acme/api' },
       ],
       can: { 'dev/': ['read', 'post'] },
     })
-    // Adding a project it names already adds its environments to it.
-    const joined = await person('POST', `/grants/${id}/update`, { add: [{ kind: 'project', project: 'prj_front', environments: ['production'] }, { kind: 'all-projects', environments: ['development'] }] })
-    expect(joined.body.grant.principals).toMatchObject([
-      { kind: 'project', projectId: 'prj_front', environments: ['production', 'preview'] },
-      { kind: 'user' },
-      { kind: 'github' },
-      { kind: 'all-projects', environments: ['preview', 'development'] },
-    ])
-    // A project, and every project, is removed by who it is, whatever its environments.
-    const removed = await person('POST', `/grants/${id}/update`, { remove: [{ kind: 'project', project: 'prj_front' }, { kind: 'github', repository: 'acme/web' }, { kind: 'all-projects' }] })
+    // Adding a principal it names already adds nothing.
+    const joined = await person('POST', `/grants/${id}/update`, { add: [{ kind: 'github', repository: 'acme/front' }, { kind: 'github', repository: 'acme/api' }] })
+    expect(joined.body.grant.principals).toMatchObject([{ kind: 'github', repository: 'acme/front' }, { kind: 'user' }, { kind: 'github' }, { kind: 'github', repository: 'acme/api' }])
+    // A repository's runs are removed by who they are: any of them, where the removal names no workflow.
+    const removed = await person('POST', `/grants/${id}/update`, { remove: [{ kind: 'github', repository: 'acme/front' }, { kind: 'github', repository: 'acme/web' }, { kind: 'github', repository: 'acme/api' }] })
     expect(removed.body.grant.principals).toEqual([{ kind: 'user', userId: 'u_ada', email: null }])
     const refused = async (path: string, body: unknown) => {
       const { status, body: answer } = await person('POST', `${path}/update`, body)
       return [status, answer.error?.code]
     }
-    expect(await refused(`/grants/${id}`, { remove: [{ kind: 'project', project: 'prj_front' }] })).toEqual([400, 'not_in_grant'])
+    expect(await refused(`/grants/${id}`, { remove: [{ kind: 'github', repository: 'acme/front' }] })).toEqual([400, 'not_in_grant'])
     expect(await refused(`/grants/${id}`, { remove: [user('u_ada')] })).toEqual([400, 'grant_empty'])
     expect(await refused('/grants/g99', { can: { '*': ['read'] } })).toEqual([404, 'grant_not_found'])
     expect(await refused(`/grants/${id}`, {})).toEqual([400, 'invalid_request'])
-    expect(await refused(`/grants/${id}`, { add: [{ kind: 'all-projects' }] })).toEqual([400, 'invalid_grant'])
-  })
-
-  it('keeps an app by its client ID, and lists it', async () => {
-    const { owner } = await setUp()
-    const made = await owner('POST', '/grants', { principals: [{ kind: 'app', app: 'cl_ship' }], can: { 'ship/': ['post'] } })
-    expect([made.status, made.body.grant?.principals]).toEqual([200, [{ kind: 'app', clientId: 'cl_ship', name: null }]])
-    expect((await owner('GET', '/grants')).body.grants.map((grant: { id: string }) => grant.id)).toEqual(['g1', 'g2', 'g3', made.body.grant.id])
+    expect(await refused(`/grants/${id}`, { add: [{ kind: 'github', repository: 'front' }] })).toEqual([400, 'invalid_grant'])
   })
 
   it('matches a GitHub run by its workflow, branch, and event', async () => {
@@ -588,25 +576,22 @@ describe('grants', () => {
     const invalid = [400, 'invalid_grant']
     // A board that verifies tokens itself has no directory to look names up in.
     expect(await refused({ kind: 'user', email: 'ada@acme.com' })).toEqual(invalid)
-    expect(await refused({ kind: 'project', project: 'front', environments: ['production'] })).toEqual(invalid)
-    // Every project is in production, preview, and development; a custom environment is one project's.
-    expect(await refused({ kind: 'project', project: 'prj_front' })).toEqual(invalid)
-    expect(await refused({ kind: 'all-projects', environments: ['env_staging'] })).toEqual(invalid)
+    // No kind but the ones it keeps.
+    expect(await refused({ kind: 'project', project: 'front', environments: ['production'] })).toEqual([400, 'invalid_request'])
     expect(await refused({ kind: 'github', repository: 'acme' })).toEqual(invalid)
     // A key it doesn't know is refused, never dropped: without workflow, this would let in every run.
     expect(await refused({ kind: 'github', repository: 'acme/web', workflows: 'deploy.yml' })).toEqual([400, 'invalid_request'])
-    expect((await person('POST', '/grants/g2/update', { add: [everyone], cann: { '*': ['read'] } })).status).toBe(400)
+    expect((await person('POST', '/grants/g1/update', { add: [everyone], cann: { '*': ['read'] } })).status).toBe(400)
     // An issuer signs tokens for everyone it serves, and its keys are fetched from it, so never from the board's own network.
     expect(await refused({ kind: 'oidc', issuer: OIDC_ISS, claims: {} })).toEqual(invalid)
     expect(await refused({ kind: 'oidc', issuer: 'https://169.254.169.254', claims: { sub: 'x' } })).toEqual(invalid)
     expect(await refused({ kind: 'oidc', issuer: 'https://ci.internal/oidc', claims: { sub: 'x' } })).toEqual(invalid)
     expect(await refused({ kind: 'oidc', issuer: 'http://gitlab.com', claims: { sub: 'x' } })).toEqual(invalid)
-    expect(await refused({ kind: 'oidc', issuer: 'https://oidc.vercel.com/acme', claims: { sub: 'owner:acme:*' } })).toEqual(invalid)
     expect(await refused({ kind: 'oidc', issuer: 'https://token.actions.githubusercontent.com', claims: { sub: 'repo:acme/web:*' } })).toEqual(invalid)
     expect(await refused(everyone, { 'ci/*': ['post'] })).toEqual(invalid)
     expect(await refused(everyone, {})).toEqual(invalid)
     expect((await person('POST', '/grants', { principals: [], can: { '*': ['read'] } })).status).toBe(400)
-    expect((await person('GET', '/grants')).body.grants.map((grant: { id: string }) => grant.id)).toEqual(['g1', 'g2', 'g3'])
+    expect((await person('GET', '/grants')).body.grants.map((grant: { id: string }) => grant.id)).toEqual(['g1'])
   })
 
   it('refuses an issuer that names the same principals as one a grant trusts', async () => {
@@ -630,8 +615,8 @@ describe('grants', () => {
 
   it('takes manage everywhere to name an oidc issuer, whose keys the board then fetches', async () => {
     const { owner, as } = await setUp()
-    await owner('POST', '/grants', { principals: [{ kind: 'project', project: 'prj_ops', environments: ['production'] }], can: { 'ci/': 'all' } })
-    const ops = await as(deploymentToken('ops', 'prj_ops', 'production'))
+    await owner('POST', '/grants', { principals: [{ kind: 'github', repository: 'acme/ops' }], can: { 'ci/': 'all' } })
+    const ops = await as(repoToken('acme/ops'))
     const gitlab = { kind: 'oidc', issuer: OIDC_ISS, claims: { sub: 'project_path:acme/api:*' } }
     expect((await ops('POST', '/grants', { principals: [gitlab], can: { 'ci/': ['post'] } })).status).toBe(403)
     const run = await ops('POST', '/grants', { principals: [{ kind: 'github', repository: 'acme/web' }], can: { 'ci/': ['post'] } })
@@ -672,8 +657,6 @@ describe('explain', () => {
     expect(await explain('channel=security/incidents&user=u_bob')).toEqual({ channel: 'security/incidents', pattern: 'security/', over: ['*'], level: 'principal', grants: [team], capped: null, can: ALL })
     expect(await explain('channel=security/incidents&user=u_carol')).toEqual({ channel: 'security/incidents', pattern: 'security/', over: ['*'], level: 'everyone', grants: [lock], capped: null, can: [] })
     expect(await explain('channel=dev&user=u_carol')).toMatchObject({ pattern: '*', over: [], level: 'group', grants: [{ id: 'g1' }], can: ALL })
-    // A project on the board's team, in the environment it names.
-    expect(await explain('channel=dev&project=prj_web&environment=preview')).toMatchObject({ pattern: '*', level: 'group', grants: [{ id: 'g2' }], can: ['read', 'post', 'react', 'label', 'sync'] })
   })
 
   it('explains the caller when it names no one, and nothing for whom nothing lets in', async () => {
@@ -681,10 +664,7 @@ describe('explain', () => {
     await person('POST', '/grants', { principals: [{ kind: 'github', repository: 'acme/web' }], can: { 'ci/': ['post'] } })
     const explain = async (query: string) => (await person('GET', `/grants/explain?${query}`)).body
     expect(await explain('channel=ci&github=acme/other')).toEqual({ channel: 'ci', pattern: null, over: [], level: null, grants: [], capped: null, can: [] })
-    // A local board has no apps: nothing lets one in, even one a grant names.
-    await person('POST', '/grants', { principals: [{ kind: 'app', app: 'cl_ship' }], can: { 'ci/': ['post'] } })
-    expect(await explain('channel=ci&app=cl_ship')).toEqual({ channel: 'ci', pattern: null, over: [], level: null, grants: [], capped: null, can: [] })
-    expect((await person('GET', '/grants/explain?channel=ci&app=cl_ship&user=u_bob')).status).toBe(400)
+    expect((await person('GET', '/grants/explain?channel=ci&github=acme/web&user=u_bob')).status).toBe(400)
     // A run asks about itself: what decides, without the grants, which it may not list.
     const run = await as(workflowToken({ repository: 'acme/web', repository_id: '99' }))
     expect((await run('GET', '/grants/explain?channel=ci')).body).toEqual({ channel: 'ci', pattern: 'ci/', over: [], level: 'principal', grants: [], capped: null, can: ['post'] })
@@ -694,7 +674,7 @@ describe('explain', () => {
     expect((await explain('channel=ci&github=acme/api&workflow=ci.yml')).can).toEqual(['read'])
     expect((await explain('channel=ci&github=acme/api&workflow=ci.yml&branch=dev')).can).toEqual([])
     expect((await run('GET', '/grants/explain?channel=ci&user=u_julian')).status).toBe(403)
-    expect((await run('GET', '/grants/explain?channel=ci&app=cl_ship')).status).toBe(403)
+    expect((await run('GET', '/grants/explain?channel=ci&github=acme/other')).status).toBe(403)
     // A caller narrowed with x-board-can says what it may do, narrowed.
     const reader = await narrowed(personToken(), 'ci/=read')
     expect((await reader('GET', '/grants/explain?channel=ci')).body).toMatchObject({ pattern: '*', level: 'group', can: ['read'] })
@@ -704,9 +684,8 @@ describe('explain', () => {
     const { person } = await setUp()
     const status = async (query: string) => (await person('GET', `/grants/explain?${query}`)).status
     expect(await status('channel=dev&user=ada@acme.com')).toBe(400)
-    expect(await status('channel=dev&project=web')).toBe(400)
-    expect(await status('channel=dev&user=u_ada&project=prj_web')).toBe(400)
-    expect(await status('channel=dev&environment=preview')).toBe(400)
+    expect(await status('channel=dev&user=u_ada&github=acme/web')).toBe(400)
+    expect(await status('channel=dev&workflow=ci.yml')).toBe(400)
     expect(await status('channel=Not%20A%20Channel')).toBe(400)
   })
 })

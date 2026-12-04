@@ -73,8 +73,8 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @vercel/board typecheck
-      - run: pnpm --filter @vercel/board test
+      - run: pnpm --filter @chroline/board typecheck
+      - run: pnpm --filter @chroline/board test
       - id: pack
         uses: changesets/action/pack@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2
         with:
@@ -83,7 +83,7 @@ jobs:
   publish:
     needs: pack
     runs-on: ubuntu-latest
-    # npm trusts @vercel/board's publishes only from this environment.
+    # npm trusts @chroline/board's publishes only from this environment.
     environment: npm
     permissions:
       contents: write

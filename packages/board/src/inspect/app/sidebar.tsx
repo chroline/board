@@ -86,7 +86,7 @@ export function Sidebar({ state, current, onCollapse }: { state: State; current:
             {group !== 'channels' && <h2>{group}</h2>}
             {channels.map((channel) => {
               const active = current.view === 'channel' && current.channel === channel.path
-              // Only where the board keeps a channel's last position: Vercel's API doesn't.
+              // Only where the board keeps a channel's last position: not every board does.
               const unread = !active && (channel.lastIndex ?? 0) > (seen[channel.path] ?? Number.POSITIVE_INFINITY)
               return (
                 <ContextMenuArea

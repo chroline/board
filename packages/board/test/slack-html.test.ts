@@ -5,11 +5,11 @@ import { channels } from '../src/sync/fn.ts'
 
 const thread = 'C1:1700000000.000100'
 
-// Vercel's Agent review comments on GitHub, as they reach the board: markdown with GitHub's inline HTML.
-const vercelSuggestion = [
-  '**vercel[bot] (github)**: Source-mode setup aborts when the last file returned by `git ls-files` has been deleted.',
+// A review bot's comment on GitHub, as it reaches the board: markdown with GitHub's inline HTML.
+const suggestion = [
+  '**review-bot[bot] (github)**: Source-mode setup aborts when the last file returned by `git ls-files` has been deleted.',
   '',
-  '<a href="https://vercel.com/team/~/agent/tasks/eb78#suggestion-3f6d" rel="noreferrer"><picture><source media="(prefers-color-scheme: dark)" srcset="https://vercel.com/vercel-agent-view-suggestion-dark"><source media="(prefers-color-scheme: light)" srcset="https://vercel.com/vercel-agent-view-suggestion-light"><img src="https://vercel.com/vercel-agent-view-suggestion-light" alt="Fix on Vercel"></picture></a>',
+  '<a href="https://review.example.com/tasks/eb78#suggestion-3f6d" rel="noreferrer"><picture><source media="(prefers-color-scheme: dark)" srcset="https://review.example.com/view-suggestion-dark"><source media="(prefers-color-scheme: light)" srcset="https://review.example.com/view-suggestion-light"><img src="https://review.example.com/view-suggestion-light" alt="Apply fix"></picture></a>',
 ].join('\n')
 
 function slackWith() {
@@ -39,17 +39,17 @@ function slackWith() {
 describe('GitHub HTML in Slack', () => {
   it("reaches Slack as a link, not as raw tags", async () => {
     const { provider, sent } = slackWith()
-    await provider.post(thread, 'thread', { markdown: vercelSuggestion })
+    await provider.post(thread, 'thread', { markdown: suggestion })
     const { markdown } = sent[0] as { markdown: string }
     expect(markdown).not.toMatch(/<\/?(a|picture|source|img)\b/)
-    expect(markdown).toContain('[Fix on Vercel](https://vercel.com/team/~/agent/tasks/eb78#suggestion-3f6d)')
+    expect(markdown).toContain('[Apply fix](https://review.example.com/tasks/eb78#suggestion-3f6d)')
     expect(markdown).toContain('`git ls-files`')
   })
 
   it('stays out of edits and of messages sent under an agent’s name', async () => {
     const { provider, sent, posted } = slackWith()
-    await provider.edit(thread, '1700000000.000300', { markdown: vercelSuggestion })
-    await provider.post(thread, 'thread', { markdown: vercelSuggestion, as: { name: 'pi', avatar: null } })
+    await provider.edit(thread, '1700000000.000300', { markdown: suggestion })
+    await provider.post(thread, 'thread', { markdown: suggestion, as: { name: 'pi', avatar: null } })
     expect((sent[0] as { markdown: string }).markdown).not.toContain('<picture>')
     expect(posted[0]!.markdown_text).not.toContain('<picture>')
   })

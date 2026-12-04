@@ -1,15 +1,10 @@
-// What `@vercel/board` exports beside board(), the same in every build.
+// What `@chroline/board` exports beside board(), the same in every build.
 export type { AsOptions, Board, BoardOptions } from './board.ts'
 export type { Backend, BackendRoute, BoardBinding, Caller, Identity, InboxDelivery, ProtocolMethods, SelfCaller, Subscription, VerifiedCaller } from './backend.ts'
 export type { CallerRequest, Claims } from './auth.ts'
 export type { Method, Protocol } from '../api/protocol.ts'
 export { HttpError } from './errors.ts'
-/** A board `listBoards` would have named. This fork doesn't list Vercel team boards. */
-export type ListedBoard = { id: string; name: string }
-export type ListBoardsOptions = { team?: string; fetch?: typeof fetch }
-export type ListedBoards = { boards: ListedBoard[]; defaultBoardId: string | null }
 export type { Watcher, WatcherContext } from './watcher.ts'
-export type { SandboxMatch, SandboxMatcher, SandboxPolicy, SandboxPolicyOptions, SandboxRule } from './sandbox.ts'
 export {
   DroppedError,
   type Middleware,

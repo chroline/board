@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Explanation, GrantCan, GrantView, PrincipalInput } from '../../api/routes.ts'
-// `@vercel/board/access`, in an app of yours.
+// `@chroline/board/access`, in an app of yours.
 import { PERMISSIONS } from '../../server/access.ts'
 import type { ExplainPrincipal } from '../../server/index.default.ts'
 import * as board from './board.ts'
@@ -16,14 +16,7 @@ import { principalName, said } from './words.ts'
 
 /** Who a grant, or a question, can be about, and what the page asks to name one. */
 const KINDS = {
-  user: { label: 'user', fields: [{ name: 'id', placeholder: 'email, or a user ID' }] },
-  project: {
-    label: 'project',
-    fields: [
-      { name: 'id', placeholder: 'project name or ID' },
-      { name: 'environment', placeholder: 'environment (production)' },
-    ],
-  },
+  user: { label: 'user', fields: [{ name: 'id', placeholder: 'a user ID, or an email' }] },
   github: {
     label: 'github',
     fields: [
@@ -32,7 +25,6 @@ const KINDS = {
       { name: 'branch', placeholder: 'branch (any)' },
     ],
   },
-  app: { label: 'app', fields: [{ name: 'id', placeholder: 'app slug or client ID' }] },
 } as const
 type Kind = keyof typeof KINDS
 const isKind = (value: string | null): value is Kind => value !== null && value in KINDS
@@ -113,9 +105,7 @@ function GrantRow({ grant, state, revoke }: { grant: GrantView; state: State; re
 function whomOf(kind: Kind | 'you', fields: Record<string, string>): ExplainPrincipal {
   const id = fields.id ?? ''
   if (kind === 'user') return { user: id }
-  if (kind === 'project') return { project: id, ...(fields.environment ? { environment: fields.environment } : {}) }
   if (kind === 'github') return { github: id, ...(fields.workflow ? { workflow: fields.workflow } : {}), ...(fields.branch ? { branch: fields.branch } : {}) }
-  if (kind === 'app') return { app: id }
   return {}
 }
 
@@ -144,9 +134,9 @@ function Who<K extends string>(props: { kinds: readonly K[]; labels: Record<K, s
   )
 }
 
-const EXPLAIN_KINDS = ['you', 'user', 'project', 'github', 'app'] as const
-const EXPLAIN_LABELS = { you: 'you', user: 'user', project: 'project', github: 'github', app: 'app' }
-const FIELDS = ['id', 'environment', 'workflow', 'branch']
+const EXPLAIN_KINDS = ['you', 'user', 'github'] as const
+const EXPLAIN_LABELS = { you: 'you', user: 'user', github: 'github' }
+const FIELDS = ['id', 'workflow', 'branch']
 
 /** Asks the board which grants decide a channel, for you or a principal you name. The question lives in the URL. */
 function Explain({ state, where }: { state: State; where: Where }) {
@@ -210,7 +200,7 @@ function Explained({ explanation, subject, state }: { explanation: Explanation; 
         <dt>decided</dt>
         <dd>
           {pattern === null ? (
-            can.length > 0 ? 'by no grant: the board lets its own code and deployments in' : 'by no grant: nothing lets them in'
+            can.length > 0 ? 'by no grant: the board lets its own code in' : 'by no grant: nothing lets them in'
           ) : (
             <>
               at <b>{pattern}</b>, by {level === 'principal' ? 'a grant that names them' : level === 'group' ? 'a grant that names a group they are in' : 'a grant for everyone'}
@@ -232,18 +222,14 @@ function Explained({ explanation, subject, state }: { explanation: Explanation; 
   )
 }
 
-const GRANT_KINDS = ['user', 'project', 'github', 'app', 'all-users', 'all-projects', 'all-apps', 'everyone'] as const
-const GRANT_LABELS = { user: 'user', project: 'project', github: 'github', app: 'app', 'all-users': 'every user', 'all-projects': 'every project', 'all-apps': 'every app', everyone: 'everyone' }
+const GRANT_KINDS = ['user', 'github', 'all-users', 'everyone'] as const
+const GRANT_LABELS = { user: 'user', github: 'github', 'all-users': 'every user', everyone: 'everyone' }
 
 /** The principal the fields name, as a grant takes one. */
 function principalOf(kind: (typeof GRANT_KINDS)[number], fields: Record<string, string>): PrincipalInput {
   const id = (fields.id ?? '').trim()
-  const environment = (fields.environment ?? '').trim()
-  const environments = environment ? { environments: environment.split(',').map((name) => name.trim()).filter(Boolean) } : {}
   if (kind === 'user') return id.includes('@') ? { kind, email: id } : { kind, userId: id }
-  if (kind === 'project') return { kind, project: id, ...environments }
   if (kind === 'github') return { kind, repository: id, ...(fields.workflow?.trim() ? { workflow: fields.workflow.trim() } : {}), ...(fields.branch?.trim() ? { branch: fields.branch.trim() } : {}) }
-  if (kind === 'app') return { kind, app: id }
   return { kind }
 }
 

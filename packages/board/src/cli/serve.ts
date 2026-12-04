@@ -148,7 +148,7 @@ export async function serveLocal(options: {
     }
     watch.ready = dispatch.watcher
   }
-  const team = board(hostCheckedBy({
+  const served = board(hostCheckedBy({
     // Its timers live in this process, which runs as long as the board does.
     backend,
     // At a host Tailscale serves it on, a request's URL is that host's, since `originOf` allowed it.
@@ -162,15 +162,15 @@ export async function serveLocal(options: {
   }))
   try {
     // Opened now, so a directory it can't write says so before it serves.
-    await team.channels({ limit: 1 })
+    await served.channels({ limit: 1 })
   } catch (error) {
     server.close()
     throw error
   }
-  handler = team.fetch
+  handler = served.fetch
   // A task already ready when this process started never matches a watcher, which starts at the head.
   if (dispatch) {
-    void team.tasks
+    void served.tasks
       .list({ state: 'ready' })
       .then((page) => {
         for (const task of page.tasks) dispatch.run(task.message.id)
@@ -216,7 +216,7 @@ export async function serveLocal(options: {
         fetch: ((input: RequestInfo | URL, init?: RequestInit) => {
           const sent = new Request(input, init)
           sent.headers.set('tailscale-user-login', login)
-          return team.fetch(sent)
+          return served.fetch(sent)
         }) as typeof fetch,
       })
       visitors.set(key, client)

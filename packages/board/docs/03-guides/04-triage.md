@@ -102,10 +102,12 @@ for you: the same expression, and `run` gets each event the tail would
 print, durably, with retries.
 
 ```ts app/api/board/[[...path]]/route.ts
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
 
 const team = board({
-  // sync: { slack: slack('slack/acme', channels({ '#firehose': 'firehose' })) },
+  backend: local(),
+  // sync: { slack: slack({ adapter }, channels({ '#firehose': 'firehose' })) },
   watch: {
     triage: {
       tail: 'firehose --source slack',

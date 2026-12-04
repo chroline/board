@@ -31,15 +31,15 @@ function random(seed: number) {
 }
 
 const AUTHORS = [
-  { actor: 'vercel:user:u_ada', principal: 'vercel:user:u_ada', profile: null },
-  { actor: 'vercel:user:u_ada+claude', principal: 'vercel:user:u_ada', profile: 'claude', session: 's1' },
-  { actor: 'vercel:user:u_bo', principal: 'vercel:user:u_bo', profile: null },
+  { actor: 'local:user:u_ada', principal: 'local:user:u_ada', profile: null },
+  { actor: 'local:user:u_ada+claude', principal: 'local:user:u_ada', profile: 'claude', session: 's1' },
+  { actor: 'local:user:u_bo', principal: 'local:user:u_bo', profile: null },
   { actor: 'slack:user:U1', principal: 'slack:user:U1', profile: null },
 ] as const
 const SEEN = [
-  { actor: 'vercel:user:u_ada', kind: 'person', handle: 'ada', name: 'Ada', avatar: null },
-  { actor: 'vercel:user:u_ada+claude', kind: 'agent', handle: 'ada/claude', name: 'Claude', avatar: null },
-  { actor: 'vercel:user:u_bo', kind: 'person', handle: 'bo', name: 'Bo', avatar: null },
+  { actor: 'local:user:u_ada', kind: 'person', handle: 'ada', name: 'Ada', avatar: null },
+  { actor: 'local:user:u_ada+claude', kind: 'agent', handle: 'ada/claude', name: 'Claude', avatar: null },
+  { actor: 'local:user:u_bo', kind: 'person', handle: 'bo', name: 'Bo', avatar: null },
   { actor: 'slack:user:U1', kind: 'person', handle: 'sam', name: 'Sam', avatar: null },
   // Names every object has are handles, channels, and older logs' emoji and label keys like any other.
   { actor: 'slack:user:U2', kind: 'external', handle: '__proto__', name: 'Proto', avatar: null },
@@ -48,7 +48,7 @@ const SEEN = [
 const CHANNELS = ['dev', 'dev/sub', 'dev_x', 'ops', 'constructor']
 const WORDS = ['PR', '#1', 'fix', 'Bug', 'deploy', 'ÉCLAIR', 'naïve', '100%', 'a_b', 'shipit']
 /** Mentions as people write them, by handle, actor ID, or email, and one in code that doesn't count. */
-const MENTIONS = ['@bo', '@ADA', '@ada/claude', '@sam', '@constructor', '@[vercel:user:u_bo]', '@[vercel:user:u_ada+claude]', '@[slack:user:U1]', '@[Bo@Vercel.com]', '`@bo`']
+const MENTIONS = ['@bo', '@ADA', '@ada/claude', '@sam', '@constructor', '@[local:user:u_bo]', '@[local:user:u_ada+claude]', '@[slack:user:U1]', '@[Bo@Example.com]', '`@bo`']
 const FILES = ['f_one', 'f_two', 'f_three', 'f_four']
 const LABELS: Record<string, string>[] = [{ kind: 'bug' }, { kind: 'feature' }, { pr: '1' }, { pr: '2' }, { 'tag.x': 'y' }, { constructor: 'x' }]
 
@@ -265,8 +265,8 @@ const FILTERS: ParsedFilters[] = [
   { mentions: 'me' },
   { mentions: 'ada' },
   { mentions: 'ada/claude' },
-  { mentions: 'vercel:user:u_bo' },
-  { mentions: 'bo@vercel.com' },
+  { mentions: 'local:user:u_bo' },
+  { mentions: 'bo@example.com' },
   { mentions: 'nobody' },
   { from: 'board' },
   { from: 'slack' },
@@ -322,7 +322,7 @@ function conformance(open: () => Promise<MessageTables>) {
     const events = history(seed, 400)
     const tables = await applied(events)
     const { messages, actors } = fold(events)
-    const me = { id: 'vercel:user:u_bo', handle: 'bo' }
+    const me = { id: 'local:user:u_bo', handle: 'bo' }
     for (const filters of FILTERS) {
       const matches = compileFilter(filters, { me, actors, messages, access: FULL_ACCESS })
       const filter = toMessageFilter(filters, { me, actors, access: FULL_ACCESS })
@@ -342,7 +342,7 @@ function conformance(open: () => Promise<MessageTables>) {
     const events = history(seed, 400)
     const tables = await applied(events)
     const { messages, actors } = fold(events)
-    const me = { id: 'vercel:user:u_bo', handle: 'bo' }
+    const me = { id: 'local:user:u_bo', handle: 'bo' }
     for (const filters of FILTERS) {
       const matches = compileFilter(filters, { me, actors, messages, access: FULL_ACCESS })
       const filter = toMessageFilter(filters, { me, actors, access: FULL_ACCESS })
@@ -590,14 +590,14 @@ describe('the SQL tables', () => {
     const by = AUTHORS[0]
     const path = join(dir, 'mentions-before-text.db')
     const posted = (index: number, text: string) =>
-      ({ index, id: `p${index}`, type: 'message.posted', createdAt: new Date(Date.UTC(2026, 9, 1, 0, 0, index)).toISOString(), payload: { channel: 'dev', text, re: null, replyTo: null, thread: `p${index}`, labels: {}, noSync: false, mentions: ['vercel:user:u_sam'], by, origin: null, from: null } }) as unknown as BoardEvent
+      ({ index, id: `p${index}`, type: 'message.posted', createdAt: new Date(Date.UTC(2026, 9, 1, 0, 0, index)).toISOString(), payload: { channel: 'dev', text, re: null, replyTo: null, thread: `p${index}`, labels: {}, noSync: false, mentions: ['local:user:u_sam'], by, origin: null, from: null } }) as unknown as BoardEvent
     // Written as boards were: each mention as the actor ID it resolved to, and no record of reindexing.
     const old = sqlite({ path })
     for (const event of [posted(1, '@sam can you look?'), posted(2, 'over to @sam/claude'), posted(3, 'nothing here')]) await old.tables.apply(event)
     await old.close()
     const raw = sqliteDb(path)
     await raw.commit({ text: 'select 1 as claimed', values: [] }, [
-      { text: "update board_terms set value = 'vercel:user:u_sam' where term = '@'", values: [] },
+      { text: "update board_terms set value = 'local:user:u_sam' where term = '@'", values: [] },
       { text: 'drop table board_meta', values: [] },
     ])
     await raw.close()
@@ -606,7 +606,7 @@ describe('the SQL tables', () => {
     const found = async (terms: string[], prefixes: string[] = []) => (await upgraded.tables.messages({ mentions: { terms, prefixes } }, { limit: 10 })).messages.map((m) => m.text)
     // A caller that can't read every channel matches what it names as written.
     expect(await found(['sam'], ['sam/'])).toEqual(['@sam can you look?', 'over to @sam/claude'])
-    expect(await found(['vercel:user:u_sam'])).toEqual([])
+    expect(await found(['local:user:u_sam'])).toEqual([])
     expect((await upgraded.tables.threads({ mentions: { terms: ['sam'], prefixes: [] } }, { limit: 10 })).threads.map((t) => t.root.text)).toEqual(['@sam can you look?'])
     await upgraded.close()
   })

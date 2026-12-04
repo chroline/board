@@ -46,7 +46,7 @@ describe('vb()', () => {
     expect((await vb(team, ['read', 'dev', '--text', 'build'])).stdout).toMatch(/^dev · 1 thread · cursor/)
   })
 
-  it("takes the Vercel CLI's short letters and aliases, and refuses an alias as the command it is", async () => {
+  it("takes short letters and aliases, and refuses an alias as the command it is", async () => {
     const team = await handle()
     for (const text of ['one', 'two']) await vb(team, ['post', 'dev', text, '--no-sync'])
     expect(JSON.parse((await vb(team, ['read', 'dev', '-n', '1', '--json'])).stdout).threads).toHaveLength(1)
@@ -82,7 +82,7 @@ describe('vb()', () => {
     const typo = await vb(team, ['read', 'dve', '--json'])
     expect(typo).toMatchObject({ code: 1, stdout: '' })
     expect(JSON.parse(typo.stderr)).toMatchObject({ status: 'error', reason: 'channel_not_found', next: [{ argv: ['board', 'channels'] }] })
-    expect((await vb(team, ['help'])).stdout).toMatch(/^board \S+: your Vercel team's message board/)
+    expect((await vb(team, ['help'])).stdout).toMatch(/^board \S+: a message board for people and agents/)
     // --help is help, never the command it's on: that command's page.
     const id = (await vb(team, ['post', 'dev', 'keep me', '--no-sync'])).stdout.trim()
     for (const flag of ['--help', '-h']) expect((await vb(team, ['delete', id, flag])).stdout).toMatch(/^usage: board delete <id>( \[options\])?\n/)
@@ -279,7 +279,7 @@ describe('vb()', () => {
     const note = 'x'.repeat(1001)
     await over(['tasks', 'block', held, 'approve the deploy?', '--kind', 'k'.repeat(65)], [`error: Can't block task #${held}.`, '  kind: a kind is up to 64 lowercase letters, numbers, and _.-'])
     await over(['tasks', 'create', 'work', 'after them all', ...Array.from({ length: 21 }, (_, n) => ['--needs', String(9000 + n)]).flat()], ["error: Can't create a task in work.", '  needs: a task waits for at most 20 tasks'])
-    await over(['tasks', 'claim', '--ready', 'work', ...Array.from({ length: 33 }, (_, n) => ['--from', `vercel:user:u_${n}`]).flat()], ["error: Can't claim a task in work.", '  from: a claim takes tasks from at most 32 owners'])
+    await over(['tasks', 'claim', '--ready', 'work', ...Array.from({ length: 33 }, (_, n) => ['--from', `local:user:u_${n}`]).flat()], ["error: Can't claim a task in work.", '  from: a claim takes tasks from at most 32 owners'])
     await over(['tasks', 'needs', shipped, ...Array.from({ length: 21 }, (_, n) => String(9000 + n))], [`error: Can't change what task #${shipped} needs.`, '  needs: a task waits for at most 20 tasks'])
     // A result or reason over what a task keeps: the board's words, and where the rest goes.
     const long = async (verb: string, what: string, rest: string) =>

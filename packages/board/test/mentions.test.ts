@@ -80,14 +80,14 @@ describe("an imported platform user's handle", () => {
 })
 
 describe('settleMentions', () => {
-  const ada = { id: 'vercel:user:u_ada', handle: 'ada', name: 'Ada Lovelace' }
-  const claude = { id: 'vercel:user:u_ada+claude', handle: 'ada/claude', name: 'claude' }
-  const malte = { id: 'vercel:project:prj_support:production+slack:user:U1', handle: 'support/malte', name: 'Malte Ubl' }
-  const otherMalte = { id: 'vercel:project:prj_www:production+slack:user:U9', handle: 'www/malte', name: 'Malte' }
+  const ada = { id: 'local:user:u_ada', handle: 'ada', name: 'Ada Lovelace' }
+  const claude = { id: 'local:user:u_ada+claude', handle: 'ada/claude', name: 'claude' }
+  const malte = { id: 'github:repo:42+slack:user:U1', handle: 'support/malte', name: 'Malte Ubl' }
+  const otherMalte = { id: 'github:repo:43+slack:user:U9', handle: 'www/malte', name: 'Malte' }
 
   it('writes the one actor a handle names as @[actor-id], and says who', () => {
     expect(settleMentions('hey @Ada, cc @support/malte and @ada again', [ada, claude, malte])).toEqual({
-      text: 'hey @[vercel:user:u_ada], cc @[vercel:project:prj_support:production+slack:user:U1] and @[vercel:user:u_ada] again',
+      text: 'hey @[local:user:u_ada], cc @[github:repo:42+slack:user:U1] and @[local:user:u_ada] again',
       mentions: [
         { written: '@Ada', actor: ada, candidates: [] },
         { written: '@support/malte', actor: malte, candidates: [] },
@@ -105,7 +105,7 @@ describe('settleMentions', () => {
       ],
     })
     // Someone who has it in full is the one it names, whoever else has it under a name.
-    const support = { id: 'vercel:project:prj_support:production', handle: 'malte', name: 'malte' }
+    const support = { id: 'github:repo:42', handle: 'malte', name: 'malte' }
     expect(settleMentions('@malte', [malte, support]).mentions).toEqual([{ written: '@malte', actor: support, candidates: [] }])
   })
 
@@ -121,14 +121,14 @@ describe('settleMentions', () => {
   })
 
   it('takes the one its caller prefers of several who have a handle in full', () => {
-    const twin = { id: 'vercel:user:u_ada2', handle: 'ada', name: 'Ada B.' }
+    const twin = { id: 'local:user:u_ada2', handle: 'ada', name: 'Ada B.' }
     expect(settleMentions('@ada', [ada, twin]).mentions).toEqual([{ written: '@ada', actor: null, candidates: [ada, twin] }])
     const settled = settleMentions('@ada', [ada, twin], (candidates) => candidates.find((actor) => actor.id === twin.id) ?? null)
     expect(settled).toEqual({ text: `@[${twin.id}]`, mentions: [{ written: '@ada', actor: twin, candidates: [] }] })
   })
 
   it('leaves exact mentions, emails, code, and addresses alone', () => {
-    const text = 'cc @[vercel:user:u_x] and @[ada@acme.com], run `@ada` or mail ada@acme.com'
+    const text = 'cc @[local:user:u_x] and @[ada@acme.com], run `@ada` or mail ada@acme.com'
     expect(settleMentions(text, [ada])).toEqual({ text, mentions: [] })
   })
 })

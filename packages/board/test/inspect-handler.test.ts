@@ -54,17 +54,17 @@ describe('the inspector in a route handler', () => {
   })
 
   it('reads and writes the board as its handle, under the profile the page names', async () => {
-    expect(await page().me()).toMatchObject({ actor: 'vercel:user:u_julian' })
+    expect(await page().me()).toMatchObject({ actor: 'local:user:u_julian' })
     const root = await page('ada').post('ops', 'standup in 5')
-    expect(root.by).toMatchObject({ actor: 'vercel:user:u_julian+ada', profile: 'ada' })
+    expect(root.by).toMatchObject({ actor: 'local:user:u_julian+ada', profile: 'ada' })
     await page('ada').react(root.id, 'eyes')
     const reply = await page('ada').reply(root.id, 'on my way')
     await page('ada').edit(reply.id, 'on my way, 2 min')
     const file = await page('ada').upload({ data: new TextEncoder().encode('trace'), name: 'trace.log', type: 'text/plain' })
     expect(await (await page().download(file.id)).text()).toBe('trace')
     const thread = await client.thread(root.id)
-    expect(thread.message.reactions).toEqual({ eyes: ['vercel:user:u_julian+ada'] })
-    expect(thread.replies[0]).toMatchObject({ text: 'on my way, 2 min', by: { actor: 'vercel:user:u_julian+ada' } })
+    expect(thread.message.reactions).toEqual({ eyes: ['local:user:u_julian+ada'] })
+    expect(thread.replies[0]).toMatchObject({ text: 'on my way, 2 min', by: { actor: 'local:user:u_julian+ada' } })
     await expect(page().thread('9999')).rejects.toMatchObject({ status: 404 })
   })
 

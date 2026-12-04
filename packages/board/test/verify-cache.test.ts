@@ -42,7 +42,7 @@ describe("a2()'s verified callers", () => {
     const tenant = mount({
       store: memory(),
       url: BOARD_URL,
-      authenticate: (request) => (asked++, request.headers.get('cookie') === 'session=ada' ? { id: 'vercel:user:u_ada', kind: 'person', handle: 'ada' } : new Response(null, { status: 401 })),
+      authenticate: (request) => (asked++, request.headers.get('cookie') === 'session=ada' ? { id: 'local:user:u_ada', kind: 'person', handle: 'ada' } : new Response(null, { status: 401 })),
     })
     const controller = new AbortController()
     const response = await tenant.fetch(new Request(`${BOARD_URL}/events?after=0`, { headers: { cookie: 'session=ada', accept: 'text/event-stream' }, signal: controller.signal }))

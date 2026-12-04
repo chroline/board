@@ -1,5 +1,5 @@
 // The sizes a file can be, here so a client reads them without zod.
-/** Under Vercel Functions' 4.5 MB request body limit, so an upload fits in one request. */
+/** Under the 4.5 MB request body limit common to serverless platforms, so an upload fits in one request. */
 export const ATTACHMENT_BYTES_MAX = 4 * 1024 * 1024
 /**
  * The most a file sync brings over from a platform can be. Sync fetches it on the server and

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { board, type Watcher, type WatcherContext } from '../src/server/index.ts'
 import type { Can } from '../src/access/index.ts'
 import { http } from '../src/backend-http/index.ts'
-import { bearer, BOARD_URL, caller, deploymentToken, personToken, testBoard } from './harness.ts'
+import { bearer, BOARD_URL, caller, repositoryId, repoToken, personToken, testBoard } from './harness.ts'
 import { LEASE_MS, retryDelay } from '../src/server/registered.ts'
 import { canonicalWatchers } from '../src/server/watchers-hash.ts'
 import { slack } from '../src/sync/slack.ts'
@@ -10,38 +10,36 @@ import { channels } from '../src/sync/fn.ts'
 import { fakePlatform } from './sync-fixtures.ts'
 import { fakeQueue } from './queue.ts'
 
-/** Where v0's board is mounted: a board on the team's board, over http(). */
+/** Where v0's board is mounted: a board on another board, over http(). */
 const V0_URL = 'https://v0.test/api/board'
-const V0 = 'vercel:project:prj_v0:production'
-// Another team's project, so only the rules let it in: g2 lets in every project on the board's team.
-const v0Token = () => deploymentToken('v0', 'prj_v0', 'production')
+const V0 = `github:repo:${repositoryId('acme/v0')}`
+// A repository's runs, which only the board's grants let in.
+const v0Token = () => repoToken('acme/v0')
 
-/** Lets a project's production deployments do what `can` says on `on`: again, it changes what they may. */
-const grant = async (on: ReturnType<typeof testBoard>, projectId: string, can: Can) => {
+/** Lets a repository's runs do what `can` says on `on`: again, it changes what they may. */
+const grant = async (on: ReturnType<typeof testBoard>, repository: string, can: Can) => {
   const written = (typeof can === 'object' && !Array.isArray(can) ? can : { '*': can }) as never
   const grants = await on.grants()
-  const named = grants.find((one) => one.principals.length === 1 && one.principals[0]!.kind === 'project' && one.principals[0]!.projectId === projectId)
+  const named = grants.find((one) => one.principals.length === 1 && one.principals[0]!.kind === 'github' && one.principals[0]!.repository === repository)
   if (named) return on.updateGrant(named.id, { can: written })
-  // Without g2's every project on the team, it may do only what its grant says.
-  if (grants.some((one) => one.id === 'g2')) await on.revokeGrant('g2')
-  return on.createGrant({ principals: [{ kind: 'project', project: projectId, environments: ['production'] }], can: written })
+  return on.createGrant({ principals: [{ kind: 'github', repository }], can: written })
 }
 
 /**
- * The team's board on a2(), and v0's board on http() using it, in-process. v0 may do what `can`
+ * A board on a2(), and v0's board on http() using it, in-process. v0 may do what `can`
  * says there, until a test changes it, and marketing everything.
  */
 async function team(watch: Record<string, Watcher> = {}, can: Can = 'all', kept: Parameters<typeof testBoard>[0] = {}) {
   const remote = testBoard(kept)
-  /** Each feed read v0's board made of the team's board. */
+  /** Each feed read v0's board made of the board it uses. */
   const reads: string[] = []
   const route = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init)
     if (new URL(request.url).pathname.endsWith('/events')) reads.push(request.url)
     return remote.fetch(request)
   }
-  await grant(remote, 'prj_v0', can)
-  await grant(remote, 'prj_marketing', 'all')
+  await grant(remote, 'acme/v0', can)
+  await grant(remote, 'acme/marketing', 'all')
   const backend = http(BOARD_URL, { fetch: bearer(route, v0Token) })
   const project = board({ backend, url: V0_URL, watch })
   return {
@@ -49,8 +47,8 @@ async function team(watch: Record<string, Watcher> = {}, can: Can = 'all', kept:
     project,
     backend,
     reads,
-    /** What v0 may do on the team's board from now on. */
-    allow: (next: Can) => grant(remote, 'prj_v0', next),
+    /** What v0 may do on the board it uses from now on. */
+    allow: (next: Can) => grant(remote, 'acme/v0', next),
     /** Starts v0's watchers, as its first use does, once each has read the feed's head. */
     started: async () => {
       await project.as('deploys').me()
@@ -167,24 +165,6 @@ describe('watchers on a board on http()', () => {
     }
   })
 
-  it("doesn't run on Vercel, where a function doesn't outlive its request, and says so", async () => {
-    vi.stubEnv('VERCEL', '1')
-    vi.stubEnv('VERCEL_ENV', 'production')
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const fix = recorder('feedback')
-    const t = await team({ fix: fix.watcher })
-    try {
-      await t.project.as('deploys').me()
-      await (await julianOn(t.remote.fetch))('POST', '/messages', { channel: 'feedback', text: 'export is broken' })
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      expect([fix.seen, t.reads]).toEqual([[], []])
-      expect(errors.mock.calls.map((args) => String(args[0]))).toEqual([expect.stringContaining('on Vercel, none run')])
-    } finally {
-      errors.mockRestore()
-      t.backend.close()
-    }
-  })
-
   it("won't take a sync: sync runs where the board's log is", () => {
     const s = fakePlatform('slack')
     expect(() => board({ backend: http(BOARD_URL), sync: { slack: slack({ adapter: s.adapter }, channels({ C1: 'feedback' })) } })).toThrow(
@@ -296,7 +276,7 @@ describe('pulling matches', () => {
     const queue = t.remote.servers.at(-1)!.session(`watch:@${V0}`)
     await vi.waitFor(async () => expect((await queue.history()).map((event: { type: string }) => event.type)).toContain('watch.matched'))
     const narrowed = caller(t.remote.fetch, await v0Token(), { 'x-board-can': 'other=read' })
-    const refusal = { status: 403, body: { error: { code: 'forbidden', message: "this token is narrowed with x-board-can: registering and running watchers is its project's job" } } }
+    const refusal = { status: 403, body: { error: { code: 'forbidden', message: "this token is narrowed with x-board-can: registering and running watchers is for the token it narrows" } } }
     // Its pull would have dropped the match it can't read, and its register replaced v0's whole registration.
     expect(await narrowed('GET', '/watchers/matches')).toEqual(refusal)
     expect(await narrowed('POST', '/watchers', { watch: {} })).toEqual(refusal)
@@ -312,8 +292,8 @@ describe('pulling matches', () => {
     // A Slack message in feedback links to one in security, which v0 could read when it matched.
     const s = fakePlatform('slack')
     const remote = testBoard({ sync: { slack: slack({ adapter: s.adapter }, channels({ C1: 'feedback', C2: 'security' })) } })
-    await grant(remote, 'prj_v0', 'all')
-    await grant(remote, 'prj_sync', 'all')
+    await grant(remote, 'acme/v0', 'all')
+    await grant(remote, 'acme/sync', 'all')
     const webhook = (body: unknown) =>
       remote.fetch(new Request(`${BOARD_URL}/webhooks/slack`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
     const v0 = caller(remote.fetch, await v0Token())
@@ -325,7 +305,7 @@ describe('pulling matches', () => {
     // channels, but a sync elsewhere can import one, as a log can hold one from before.
     await vi.waitFor(async () => expect((await (await julianOn(remote.fetch))('GET', '/messages?channel=security')).body.messages).toHaveLength(1))
     const [linked] = (await (await julianOn(remote.fetch))('GET', '/messages?channel=security')).body.messages
-    const sync = caller(remote.fetch, await deploymentToken('sync', 'prj_sync', 'production'))
+    const sync = caller(remote.fetch, await repoToken('acme/sync'))
     expect((await sync('POST', '/watchers', { watch: {}, sync: [{ key: 'helpdesk', platform: 'slack' }] })).status).toBe(200)
     const snapshot = { author: 'Ada', text: 'the key is hunter2', createdAt: null, files: [] }
     const author = { id: 'helpdesk:user:U_JB', handle: 'jb', name: 'JB', avatar: null, isBot: false }
@@ -334,7 +314,7 @@ describe('pulling matches', () => {
     const queue = remote.servers.at(-1)!.session(`watch:@${V0}`)
     await vi.waitFor(async () => expect((await queue.history()).map((event: { type: string }) => event.type)).toContain('watch.matched'))
     // Down to feedback since, it still gets the match, but nothing of the message in security.
-    await grant(remote, 'prj_v0', { feedback: ['read'] })
+    await grant(remote, 'acme/v0', { feedback: ['read'] })
     const [match] = (await v0('GET', '/watchers/matches')).body.matches
     expect(match.event.message.text).toContain(permalink)
     // In the message it matched, and in its event's own payload.
@@ -345,7 +325,7 @@ describe('pulling matches', () => {
 
   it('needs a registration, and acks only its own', async () => {
     const { t, julian, pull } = await queued()
-    const marketing = caller(t.remote.fetch, await deploymentToken())
+    const marketing = caller(t.remote.fetch, await repoToken())
     expect((await marketing('GET', '/watchers/matches')).body.error.code).toBe('no_registration')
     await julian('POST', '/messages', { channel: 'feedback', text: 'for v0' })
     let match: Awaited<ReturnType<typeof pull>>[number] | undefined
@@ -378,11 +358,11 @@ describe('registering', () => {
     const t = await team({}, { feedback: ['post'] })
     const v0 = caller(t.remote.fetch, await v0Token())
     expect((await v0('POST', '/watchers', { watch: {} })).status).toBe(403)
-    const marketing = caller(t.remote.fetch, await deploymentToken())
+    const marketing = caller(t.remote.fetch, await repoToken())
     await marketing('POST', '/watchers', { watch: { fix: { tail: 'feedback' } } })
     expect((await v0('GET', '/watchers')).body.watchers).toEqual([])
     expect((await (await julianOn(t.remote.fetch))('GET', '/watchers')).body.watchers.map((found: { owner: string }) => found.owner)).toEqual([
-      'vercel:project:prj_marketing:production',
+      `github:repo:${repositoryId('acme/marketing')}`,
     ])
   })
 
@@ -400,45 +380,13 @@ describe('registering', () => {
   })
 })
 
-describe('registering by path', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs()
-  })
-
-  it("is the board's to offer: one on a2() can't find a project's deployments, so it says so", async () => {
+describe('registering', () => {
+  it('says what is wrong with a registration', async () => {
     const remote = testBoard()
-    await grant(remote, 'prj_v0', 'all')
-    const v0 = caller(remote.fetch, await v0Token())
-    expect(await v0('POST', '/watchers', { path: '/api/board', watch: { fix: { tail: 'feedback' } } })).toMatchObject({
-      status: 501,
-      body: { error: { code: 'no_wake_by_path' } },
-    })
-  })
-
-  it('takes a url or a path, not both, and a branch only with a path, and says which', async () => {
-    const remote = testBoard()
-    await grant(remote, 'prj_v0', 'all')
+    await grant(remote, 'acme/v0', 'all')
     const v0 = caller(remote.fetch, await v0Token())
     const refused = (message: string) => ({ status: 400, body: { error: { code: 'invalid_request', message } } })
-    expect(await v0('POST', '/watchers', { url: V0_URL, path: '/api/board', watch: {} })).toMatchObject(refused('path: register a url or a path, not both'))
-    expect(await v0('POST', '/watchers', { url: V0_URL, branch: 'jb/watchers', watch: {} })).toMatchObject(refused('branch: a branch goes with a path'))
-    // A url registration that's wrong elsewhere is told what's wrong there, not only that it matched neither.
     const sync = Array.from({ length: 33 }, (_, i) => ({ key: `k${i}`, platform: 'slack' }))
-    expect(await v0('POST', '/watchers', { url: V0_URL, watch: {}, sync })).toMatchObject(refused('sync: Too big: expected array to have <=32 items'))
-  })
-
-  it('types a registration as a url or a path, never both', () => {
-    const handle = board({ backend: http(BOARD_URL) })
-    const watch = {}
-    // Never sent: the calls only have to typecheck, or not.
-    const typed = () => {
-      handle.register({ url: V0_URL, watch })
-      handle.register({ path: '/api/board', branch: 'jb/watchers', watch })
-      // @ts-expect-error a url and a path are two registrations
-      handle.register({ url: V0_URL, path: '/api/board', watch })
-      // @ts-expect-error a branch goes with a path
-      handle.register({ url: V0_URL, branch: 'jb/watchers', watch })
-    }
-    expect(typed).toBeTypeOf('function')
+    expect(await v0('POST', '/watchers', { watch: {}, sync })).toMatchObject(refused('sync: Too big: expected array to have <=32 items'))
   })
 })

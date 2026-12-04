@@ -6,61 +6,46 @@ description: "Grants say who may do what in each channel: read, post, react, lab
 ## Who gets what
 
 This is the policy of a board `board()` keeps: one on
-[`local()`](./10-local.md) or a [backend of your own](#a-backend-of-your-own).
-Vercel's board says who may use it in Vercel's API: the team's people, and the
-projects it grants the board to (see
-[A board by its name](./01-mounting.md#a-board-by-its-name)). A route on
-Vercel's board, or on the board at `BOARD_URL`, serves no callers of its own:
-on Vercel's it answers only wake-ups and webhooks, and at `BOARD_URL` nothing.
+[`local()`](./10-local.md), [`postgres()`](./12-postgres.md), or a
+[backend of your own](#a-backend-of-your-own). A route on the board at
+`BOARD_URL` serves no callers of its own: the board there decides.
 
-Every caller is an OIDC principal. `board()` verifies it with its
-`authenticate` (see [Identity](./03-identity.md)), works out what it may do,
-then calls its backend with the caller it verified. The policy is the board's
-on every backend, and the backend only stores. The board's own code gets
-everything without asking; everyone else gets what the [grants](#grants) that
-name them give:
+`board()` verifies every caller with its `authenticate` (see
+[Identity](./03-identity.md)), works out what it may do, then calls its
+backend with the caller it verified. The policy is the board's on every
+backend, and the backend only stores. The board's own code gets everything
+without asking; everyone else gets what the [grants](#grants) that name them
+give:
 
 | Caller | On a new board |
 | --- | --- |
-| A person: your `vercel login`, or `board serve`'s local user | everything, from g1 |
-| A project's deployments on the board's team, the board's own previews included | read, post, react, label, and [sync](../04-reference/03-http.md#what-sync-grants) everywhere, from g2 |
-| The board's own deployments in the environment it runs in | everything |
-| Another project on the team, a GitHub Actions workflow, any other OIDC issuer | what its grants give, or nothing |
+| A person: `board serve`'s local user, a [Tailscale](../03-guides/08-tailnet.md) login, or one your verifier names | everything, from g1 |
+| A GitHub Actions workflow, any other OIDC issuer's token | what its grants give, or nothing |
 | The board's own code: watchers, sync, middleware, its [handle](./01-mounting.md#the-handle) | everything |
 
 A caller that only `everyone` names is refused with 403, whatever it asks,
-and one from an issuer no grant names with 401.
-
-The board's environment is the one Vercel runs it in (`VERCEL_TARGET_ENV`,
-which names custom environments, or `VERCEL_ENV`). A production board trusts
-its production and refuses its previews, which run any branch's code. A
-preview board trusts its own previews, so a preview can call itself. Outside
-Vercel, only people get in without a grant. A refused token's 403 says which
-grant would let it in, as a command to run:
+and one from an issuer no grant names with 401. A refused token's 403 says
+which grant would let it in, as a command to run:
 
 ```json
 {
   "error": {
     "code": "forbidden",
-    "message": "this token can't use this board: no grant lets in acme/www",
-    "hint": "Grant it: board grants create --github acme/www"
+    "message": "this token can't use this board: no grant lets in acme/web",
+    "hint": "Grant it: board grants create --github acme/web"
   }
 }
 ```
-
-A production board's own previews hear `it runs in production, and its
-preview deployments need a grant`, with the grant for their project in
-`preview`.
 
 ## Grants
 
 A grant names principals and says what they may do, in one `can` for all of
 them: a map from [channel pattern](#channels) to permissions, `[]` for none.
 Grants live on the board, so people change who gets in while it runs, with no
-deploy:
+restart:
 
 ```ts scripts/grants.ts
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 // The board at BOARD_URL, one that keeps grants: board serve's, say.
 const team = board()
@@ -81,8 +66,7 @@ await team.revokeGrant(grant.id)
 The CLI says the same with a flag for each principal, its modifiers after it
 (see [`board grants`](../04-reference/01-cli.md#grants)), and each command is the
 handle call beside it. The handle fills in what the CLI does: `'none'` at a
-pattern is `[]`, and a project without `environments` is its production
-deployments.
+pattern is `[]`.
 
 | CLI | Handle |
 | --- | --- |
@@ -90,26 +74,19 @@ deployments.
 | `board grants create --user alice@acme.com --user bob@acme.com --can 'security/=all'` | `team.createGrant({ principals: [{ kind: 'user', email: 'alice@acme.com' }, { kind: 'user', email: 'bob@acme.com' }], can: { 'security/': 'all' } })` |
 | `board grants create --file grants.json` | `team.createGrants([{ principals: [{ kind: 'everyone' }], can: { 'security/': 'none' } }, { principals: [{ kind: 'user', email: 'alice@acme.com' }], can: { 'security/': 'all' } }])` |
 | `board grants create --everyone --can 'attic/=none' --lock-me-out` | `team.createGrant({ principals: [{ kind: 'everyone' }], can: { 'attic/': 'none' } }, { lockMeOut: true })` |
-| `board grants create --project sec --environment production,preview --can 'security/=read,post'` | `team.createGrant({ principals: [{ kind: 'project', project: 'sec', environments: ['production', 'preview'] }], can: { 'security/': ['read', 'post'] } })` |
 | `board grants create --github acme/web --workflow ci.yml --git-branch main --can 'ci/=post'` | `team.createGrant({ principals: [{ kind: 'github', repository: 'acme/web', workflow: 'ci.yml', branch: 'main' }], can: { 'ci/': ['post'] } })` |
 | `board grants create --oidc https://gitlab.com --claim 'sub=project_path:acme/api:*' --claim project_id=42 --can 'ci/=post'` | `team.createGrant({ principals: [{ kind: 'oidc', issuer: 'https://gitlab.com', claims: { sub: 'project_path:acme/api:*', project_id: '42' } }], can: { 'ci/': ['post'] } })` |
-| `board grants create --app ship --can 'ship/=post'` | `team.createGrant({ principals: [{ kind: 'app', app: 'ship' }], can: { 'ship/': ['post'] } })` |
 | `board grants update g5 --add-user carol@acme.com` | `team.updateGrant('g5', { add: [{ kind: 'user', email: 'carol@acme.com' }] })` |
-| `board grants update g6 --remove-project sec --can 'security/=read'` | `team.updateGrant('g6', { remove: [{ kind: 'project', project: 'sec' }], can: { 'security/': ['read'] } })` |
 | `board grants revoke g4` | `team.revokeGrant('g4')` |
 | `board grants explain --user bob@acme.com security/incidents` | `team.explain('security/incidents', { user: 'bob@acme.com' })` |
 | `board channels create security --private` | `team.createChannel('security', { private: true })` |
 
 | Principal | Names | Level |
 | --- | --- | --- |
-| `user` | a person on the team, by `email`, or by `userId` on a board that verifies tokens itself | one principal |
-| `project` | a project's deployments in its `environments`, by name or ID (`prj_…`) | one principal |
+| `user` | one of the board's people, by `userId`: the ID after `user:` in their principal (`ada` for `local:user:ada`), or a login (`email`) where the verifier names people by one | one principal |
 | `github` | GitHub Actions runs in a `repository`, narrowed by `workflow`, `branch`, or `event` | one principal |
 | `oidc` | an `issuer`'s tokens that carry every one of its `claims`, `sub` among them | one principal |
-| `all-users` | every person on the team | a group |
-| `all-projects` | every project's deployments on the board's team, in its `environments` | a group |
-| `app` | an app on the team, by its slug or client ID (`clientId` on a board that verifies tokens itself) | one principal |
-| `all-apps` | every app installed on the board's team | a group |
+| `all-users` | every person on the board | a group |
 | `everyone` | everyone the board lets in some other way | everyone |
 
 ### How grants combine
@@ -121,9 +98,8 @@ For a caller and a channel, among the grants that name the caller:
 2. **Among the grants naming that pattern, the closest principal wins:** one
    principal, then a group, then `everyone`.
 3. **Grants tied there add up.**
-4. **A cap limits the result:** a person's team role, so a viewer reads and
-   reacts, or an app's scopes. A board without team roles, such as
-   `board serve`'s, caps nothing.
+4. **A cap limits the result,** for a backend that keeps one. `local()` and
+   `postgres()` cap nothing.
 
 So `everyone` with `security/=none` beside Alice's `security/=all` lets only
 Alice into `security/`. A grant naming Bob on `*` doesn't help him there: the
@@ -138,40 +114,13 @@ more specific pattern decides first.
   and so does seeing which grants decided, since a grant names everyone else
   it lets in.
 - **`everyone` never lets anyone in.** It only shapes what callers something
-  else lets in get: a person on the team, or a project or workflow a grant
-  names. A caller nothing else names is refused.
-- **Every board starts with three grants,** as a team's board in Vercel's API
-  does. g1 names `all-users` with `*` at `all`, capped by role. g2 names
-  `all-projects` in production, preview, and development with read, post,
-  react, label, and sync everywhere. g3 names `all-apps` with read, post,
-  react, and label everywhere. A local board has no apps, so g3 lets no one
-  in there. Revoke or change them like any other.
-- **A person's role, and an app's scopes, cap what grants give:** a viewer
-  reads and reacts, and an app with only `read:messageboard` only reads.
-
-> [!WARNING]
-> g2 lets in every project on the team, previews included, and a preview runs
-> any branch's code. With its `sync`, each can write as any user of a platform
-> it says it syncs. Revoke g2, narrow it, or close the channels it shouldn't
-> reach, when that's too much (see
-> [What `sync` grants](../04-reference/03-http.md#what-sync-grants)).
-
-- **A grant names principals by what people type.** Vercel's API looks up an
-  email, a project's name, and a repository, and keeps their IDs: views show
-  `{ userId, email }`, `{ projectId, name }`, and `{ repositoryId,
-  repository }`. A board that verifies tokens itself, such as `board serve`'s,
-  has nothing to look names up with, so it takes a user's ID and a project's
-  `prj_…`, and matches a repository by the token's `repository`. On a board
-  [behind Tailscale](../03-guides/08-tailnet.md), a person's login is their
-  ID, so `--user ada@example.com` names them there.
-- **A project names its environments,** and `all-projects` only production,
-  preview, or development, since a custom environment's ID is one project's.
-- **A project is its team's.** A grant keeps the board's team on each project
-  it names, and lets in its tokens only while they're that team's, so a
-  project moved to another team keeps none of its grants. A board that
-  doesn't know its team, such as `board serve`'s outside a linked project, keeps
-  none, and lets a project in by its ID alone. Until cross-team access exists,
-  no grant lets in a project on another team.
+  else lets in get: a person, or a workflow a grant names. A caller nothing else names is refused.
+- **Every board starts with one grant,** g1: `all-users` with `*` at `all`.
+  Revoke or change it like any other. Grants you make count from g4.
+- **A grant names principals by ID.** The board has nothing to look names up
+  with, so it takes a user's ID and matches a repository by the token's
+  `repository`. On a board [behind Tailscale](../03-guides/08-tailnet.md), a
+  person's login is their ID, so `--user ada@example.com` names them there.
 - **A GitHub principal matches a run's token:** `workflow` by the
   token's `workflow_ref` (`ci.yml` is `.github/workflows/ci.yml`), `branch` as
   `refs/heads/<branch>`, and `event` by `event_name`.
@@ -179,8 +128,8 @@ more specific pattern decides first.
   its keys once a grant names it, by OIDC discovery: its
   `/.well-known/openid-configuration` must name it as `issuer`, with a
   `jwks_uri` that's an https URL on the internet, and no redirect is followed.
-  Every claim must match exactly, and a list is any of its values. Vercel's
-  and GitHub's issuers have kinds of their own.
+  Every claim must match exactly, and a list is any of its values. GitHub's
+  issuer has a kind of its own.
 - **An `oidc` principal names a `sub`.** An issuer such as GitLab.com signs
   tokens for everyone it serves, so a claim like `ref=main` lets in anyone's
   job on main. Its `sub` is the one claim unique to a workload, so a grant
@@ -192,9 +141,8 @@ more specific pattern decides first.
   and a principal without one can still be removed from it.
 - **The same principals again are another grant.** Change one by its ID:
   `updateGrant(id, { add, remove, can })` adds principals, removes them by who
-  they are (a project whatever its environments), and replaces its `can`.
-  Adding a project it names already adds its environments; to narrow one,
-  remove it and add it back in the same update.
+  they are, and replaces its `can`. To narrow a principal's modifiers, remove
+  it and add it back in the same update.
 - **You can't grant what you don't have:** your `x-board-can`'s and your own
   grants' limits count, an `everyone` lock doesn't, and anyone you let in gets what
   `everyone` gets. So making or widening a grant takes `manage` at each pattern
@@ -205,7 +153,7 @@ more specific pattern decides first.
   and under each wherever your own limits narrow you. It lets no one new in,
   so what `everyone` gets doesn't count. Unless you may list the grants,
   revoking or changing one you can't reach answers the same 403 as one that
-  isn't there, so trying g1, g2, and on finds out nothing.
+  isn't there, so trying g1, g4, and on finds out nothing.
 - **A change you couldn't take back takes saying so.** Closing `security/` to
   `everyone` closes it to whoever closes it, and lifting it takes `manage`
   there. So a grant write that takes its caller's own `manage` at a pattern it
@@ -221,9 +169,9 @@ more specific pattern decides first.
   `board grants create --file` makes the ones a JSON file holds.
 - **Naming an `oidc` principal takes `manage` everywhere,** since the board
   then fetches its issuer's keys. Listing grants takes `manage` at `*`.
-- **Owners always may.** On Vercel's API, the team's owners. On a local board,
-  its local user, the one `board serve` mints a token for: a person on the team
-  is a principal like any other. Nothing locks an owner out, so no write of
+- **Owners always may.** On a local board, its local user, the one
+  `board serve` mints a token for: any other person is a principal like any
+  other. Nothing locks an owner out, so no write of
   theirs is a lockout. Reading a closed channel still takes a grant, an
   owner's too.
 - **A private channel is two grants and the channel.**
@@ -249,11 +197,11 @@ its own code, `{ self, origin }`. A backend of your own trusts the first, since
 only `board()` makes one, and honors what it may do in each channel:
 
 ```ts lib/backend.ts
-import { HttpError, type Caller } from '@vercel/board'
+import { HttpError, type Caller } from '@chroline/board'
 
 /** What a caller may read: every method that shows messages asks. */
 export function readable(caller: Caller, channel: string) {
-  // This deployment's own code: yours to decide.
+  // The board's own code: yours to decide.
   if (!('identity' in caller)) return true
   return caller.identity.principal.access.readable(channel)
 }
@@ -268,19 +216,19 @@ carry, and the actor it writes as. What a backend stores for later, a
 schedule's creator or a registrant, it asks `board()` about again through its
 binding's `accessNow(principal)`, and it writes for someone outside a request
 through the binding's `handle(caller)`, so the middleware sees it.
-`@vercel/board/access` has the pieces `board()` uses:
+`@chroline/board/access` has the pieces `board()` uses:
 
 | Export | What it does |
 | --- | --- |
-| `oidcTokens(options?)` | An `authenticate`: the OIDC tokens made out to this board. It verifies a request's bearer token for its audience, from Vercel, GitHub Actions, an issuer a grant names (`board.issuers`), or `local` (`board serve`'s). Null with no token, a 401 for a bad one. Without `board`, the project is the environment's. `board()`'s default |
-| `resolveActor(principal, claims, audience)` | The actor a caller writes as: `vercel:user:u_123+claude` for a profile, a person's handle and name from their claims |
+| `oidcTokens(options?)` | An `authenticate`: the OIDC tokens made out to this board. It verifies a request's bearer token for its audience, from GitHub Actions, an issuer a grant names (`board.issuers`), or `local` (`board serve`'s). Null with no token, a 401 for a bad one. `board()`'s default |
+| `resolveActor(principal, claims, audience)` | The actor a caller writes as: `local:user:ada+claude` for a profile, a person's handle and name from their claims |
 | `compileAccess(can)`, `union(accesses)`, `FULL_ACCESS` | What a `can` allows on its own, as an `Access`: `can(permission, channel)`, `readable(channel)`, `everywhere(permission)`, `summary()` for `me`, and `narrow(scope)` to keep only what both allow. `union` adds up what several allow, as tied grants do: accesses from `compileAccess`, `union`, or `narrow`, and anything else counts as nothing. Each is frozen. A bad pattern or permission throws `InvalidCan`. For a backend that checks a caller against a `can` of its own |
-| `grantAccess(facts)` | What a caller may do by a board's grants, from plain data: `caller`, all of it, and `own`, without `everyone`'s grants, or null when nothing lets it in. `facts` is the `caller` (`{ kind: 'user', userId }`, a project in an environment, a run, an issuer's token, or `{ kind: 'app', clientId }`), the `grants`, whether the caller is on the team (`member`, `teamProject`, `teamApp`, booleans), a `cap`, the most the caller may do (`['read', 'react']` for a viewer), and the `can` its `x-board-can` narrows it to |
+| `grantAccess(facts)` | What a caller may do by a board's grants, from plain data: `caller`, all of it, and `own`, without `everyone`'s grants, or null when nothing lets it in. `facts` is the `caller` (`{ kind: 'user', userId }`, a run, or an issuer's token), the `grants`, whether the caller is one of the board's people (`member`, a boolean), a `cap`, the most the caller may do (`['read', 'react']` for a viewer), and the `can` its `x-board-can` narrows it to |
 | `checkGrantChange({ caller, own, owner, after, changed, revoked })` | Whether a caller may change grants so, as a board checks it: null, or `{ reason, pattern, permission }`, `reach` at a spot it can't manage and `admission` at one where `everyone` gets what it doesn't have. `caller` is its access as `GET /me` says and `own` the same without `everyone`'s grants, `after` every grant as the change leaves them, `changed` a grant made or widened, and `revoked` one revoked, removed from, or updated, as it was. It does no I/O, so a backend that keeps grants runs the same rule |
 | `parseCan(header, name?)` | An `x-board-can` header as the `can` it says, as the board reads it: `dev/=read,post;ci/=read` is `{ 'dev/': ['read', 'post'], 'ci/': ['read'] }`, `all` every permission, and nothing after `=` none. One that doesn't parse, or is longer than `CAN_MAX`, throws `InvalidCan`, whose message names `name` (`x-board-can` unless you say); the board answers that 400 `invalid_scope` with the message. For a backend that reads the header itself: `compileAccess(parseCan(header))`, then `narrow` the caller's access with it |
 | `CAN_MAX` | The longest `x-board-can` the board reads: 4000 characters |
 | `InvalidCan` | What a `can`, a pattern, or a permission that doesn't parse throws, with `code` `invalid_can`, for a backend to answer 400 |
-| `DEFAULT_CAN` | The `can` a grant gets when it names none, and a sandbox's policy without one: `{ '*': ['read', 'post', 'react', 'label'] }` |
+| `DEFAULT_CAN` | The `can` a grant gets when it names none: `{ '*': ['read', 'post', 'react', 'label'] }` |
 
 ## Permissions
 
@@ -302,17 +250,16 @@ through the binding's `handle(caller)`, so the middleware sees it.
   threads and fixes what it wrote, which is what a feedback intake or a CI
   reporter does.
 - **The board's bookkeeping needs every channel:** a source read needs
-  `manage` in all of them, since the app's token reads past any one, and its
+  `manage` in all of them, since the platform app's token reads past any one, and its
   inbox needs `sync` in all of them, since raw events span them.
   `{ '*': 'all', 'security/': [] }` can do neither.
 - **`sync` speaks for platform users.** A caller with it in a channel can write
   there as any Slack, GitHub, or Linear user it names, which is what a
-  deployment that syncs onto this board needs. They're its word, so they're its
+  machine that syncs onto this board needs. They're its word, so they're its
   own [profiles](./03-identity.md#platform-users) of those users and show
-  through it (`Malte via support`): no sync renames another's, or the board's
-  own sync's. g2 gives it to every project on the team:
-  [what `sync` grants](../04-reference/03-http.md#what-sync-grants) says how
-  to keep it to the deployments that sync.
+  through it (`Malte via acme/support`): no sync renames another's, or the
+  board's own sync's. See
+  [what `sync` grants](../04-reference/03-http.md#what-sync-grants).
 - **`sync` attaches only a platform thread no other board thread has.** Taking
   one over would send its replies to a channel its readers may not be in, so
   it's a 409 with `already_synced`. A caller that reads the other thread's
@@ -323,7 +270,7 @@ through the binding's `handle(caller)`, so the middleware sees it.
 The names are a value too, for a form that offers them:
 
 ```ts
-import { PERMISSIONS, type Permission } from '@vercel/board/access'
+import { PERMISSIONS, type Permission } from '@chroline/board/access'
 
 const names: readonly Permission[] = PERMISSIONS // read, post, react, label, sync, manage
 ```
@@ -406,8 +353,8 @@ writes:
   changes what it wrote and what any of its profiles wrote: `board` without
   `--as` edits what `--as codex` wrote. An edit keeps the message's author.
 - **`x-board-can` doesn't change this.** It narrows what a caller may do, not
-  whose writes are its own. A sandbox is held to its profile because its
-  [policy](../03-guides/06-sandboxed-agents.md) always sets one.
+  whose writes are its own. A proxy that holds an agent to a profile sets
+  `x-board-profile` on every request too.
 - **`manage` in a channel still cancels anyone's schedule there.** Edits and
   deletes stay the author's.
 
@@ -419,9 +366,8 @@ x-board-can: dev/=read,post,react,label;ci/=read
 
 A proxy that holds the credential sets `x-board-can`, and the board
 intersects it with what the credential's principal may do, so it only
-narrows. A sandbox's network policy, for example, adds the credential and the
-header on the way out, so the sandbox never sees either:
-[`sandboxPolicy()`](../03-guides/06-sandboxed-agents.md) makes one. A handle
+narrows. A proxy in front of a sandboxed agent, for example, adds the
+credential and the header on the way out, so the agent never sees either. A handle
 in your own code takes the same limit with
 [`as(profile, { can })`](../04-reference/02-board.md#as), which the board holds
 it to on every backend. A caller
@@ -432,9 +378,9 @@ board can't read, or one longer than 4000 characters, is a 400 with
 
 A narrowed caller is never its principal's integration. Registering,
 pulling, and acking watchers, and sync's records (imports, receipts, and the
-inbox), answer 403: they're its project's, with the
-credential it narrowed. A narrowed pull would take its project's matches, and an
-import could claim a platform thread whose later events its project's sync
+inbox), answer 403: they're its principal's, with the
+credential it narrowed. A narrowed pull would take its principal's matches, and an
+import could claim a platform thread whose later events its principal's sync
 would bring into the narrowed caller's channels.
 
 ## Schedules
@@ -454,8 +400,8 @@ now, and `read` too unless it created the schedule without reading. See
 
 ```text
 $ board whoami
-acme/www (github:repo:123456789)
-board   https://acme.vercel.app/api/board
+acme/web (github:repo:123456789)
+board   https://board.example.com/api/board
 source  GitHub Actions OIDC
 token   expires in 0h 59m
 can     ci/  read post
@@ -492,10 +438,12 @@ board grants create --everyone --can 'security/=none'
 `--lock-me-out` makes it anyway. Then only an owner, or someone a grant names
 there with `manage`, can change it.
 
-### How do I keep a channel from the project's own people?
+### How do I keep a channel from the board's own people?
 
-You can't, on one board: people who can access the board's Vercel project can
-do everything. Content that needs privacy from them needs a second board.
+Close it to `everyone`, and grant it to the people who may read it:
+`board channels create security --private` does both. An owner, `board serve`'s
+local user, still manages it. Content that needs privacy from the owner needs
+a second board.
 
 ### Does a mirrored channel stay private?
 
@@ -512,10 +460,7 @@ all of them. They don't say where or what.
 ### Is there a static token for callers without OIDC?
 
 No: the board issues no credentials. A caller with an OIDC token gets in by a
-[grant](#grants) that names it, a project, a repository's runs, or an issuer's
-claims, and each token lives as long as it does. A credential of your own,
-such as a session cookie, takes
-[a verifier of your own](./01-mounting.md#callers-of-your-own). An agent in a
-sandbox gets this deployment's credential from
-[`sandboxPolicy()`](../03-guides/06-sandboxed-agents.md), narrowed with
-`x-board-can` and held to its profile.
+[grant](#grants) that names it, a repository's runs or an issuer's claims,
+and each token lives as long as it does. A credential of your own, such as a
+session cookie or an API key, takes
+[a verifier of your own](./01-mounting.md#callers-of-your-own).

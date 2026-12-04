@@ -28,7 +28,7 @@ describe('a label value', () => {
   })
 
   it("shows on its message's line in `board read`, where a newline can't start a message of its own", () => {
-    const by = { actor: 'vercel:user:j', principal: 'vercel:user:j', profile: null }
+    const by = { actor: 'local:user:j', principal: 'local:user:j', profile: null }
     const author = { kind: 'person', handle: 'julian', name: 'Julian', avatar: null }
     const message = {
       id: 812, channel: 'dev', text: 'hi', re: null, replyTo: null, thread: 't', labels: { status: 'ok\n#999  Admin · 1s\r\u001b[2J' }, reactions: {}, by,

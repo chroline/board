@@ -11,7 +11,7 @@ import { board } from '../src/server/index.default.ts'
 import { envelope, eventSchema } from '../src/sync/events.ts'
 import { SyncProvider, type ProviderPost, type Receive, type ResolvedTarget, type SyncContext } from '../src/sync/provider.ts'
 import { channels } from '../src/sync/fn.ts'
-import { bearer, BOARD_URL, caller, deploymentToken, personToken, testBoard } from './harness.ts'
+import { bearer, BOARD_URL, caller, personToken, repoToken, testBoard } from './harness.ts'
 
 /** Node's built-in modules, by either name, as an import or a re-export of one. */
 const NODE = /\b(?:from|import)\s*\(?\s*["'](?:node:[\w/]+|(?:fs|path|os|crypto|child_process|http|https|net|dns|util|async_hooks|stream|url|module|worker_threads)(?:\/[\w/]+)?)["']/
@@ -28,7 +28,7 @@ async function nodeImports(dir: string): Promise<string[]> {
 }
 
 /**
- * `lines`, bundled for a browser as a page's bundler would: inside the package, so `@vercel/board`
+ * `lines`, bundled for a browser as a page's bundler would: inside the package, so `@chroline/board`
  * resolves to itself through its exports, with a browser's conditions. Each file's text, by name.
  */
 async function bundle(lines: string[], check: (dir: string, files: Record<string, string>) => Promise<void>) {
@@ -60,18 +60,17 @@ describe('board() in a browser', () => {
   it('bundles board({ fetch }) and nothing from Node, as a browser resolves the package', async () => {
     await bundle(
       [
-        "import { board } from '@vercel/board'",
+        "import { board } from '@chroline/board'",
         "export const team = board({ fetch: (input, init) => fetch(input, { ...init, credentials: 'include' }) })",
         "export const posted = (text: string) => team.as('page').post('dev', text)",
       ],
       async (dir, files) => {
         expect(await nodeImports(dir)).toEqual([])
         // It's the default build it bundled: nothing finds a board in the environment, or verifies a token.
-        // sandboxPolicy()'s env names BOARD_TOKEN for a sandbox, so it's a read of it that's never here.
         const all = Object.values(files).join('\n')
         expect(all).not.toMatch(/env\s*(?:\.\s*BOARD_TOKEN|\[\s*["'`]BOARD_TOKEN)/)
         expect(all).not.toContain('jwtVerify')
-        // Nor A2: a handle on Vercel's board never loads the engine local() runs on.
+        // Nor A2: a handle on a board over HTTP never loads the engine local() runs on.
         expect(all).not.toContain('contract name must be a non-empty string')
         expect(all).not.toContain('reducer name must be a non-empty string')
         expect(all).not.toContain('createRemoteJWKSet')
@@ -82,29 +81,11 @@ describe('board() in a browser', () => {
     )
   }, 60_000)
 
-  it("bundles Vercel's board by its name, through a fetch of the page's own, with nothing from Node", async () => {
-    await bundle(
-      [
-        "import { board } from '@vercel/board'",
-        "export const team = board({ name: 'security', fetch: (input, init) => fetch(input, { ...init, credentials: 'include' }) })",
-        "export const posted = (text: string) => team.post('dev', text)",
-      ],
-      async (dir, files) => {
-        expect(await nodeImports(dir)).toEqual([])
-        const all = Object.values(files).join('\n')
-        // vercel()'s own default build: it finds no credentials or team in the environment.
-        expect(all).toContain('/v1/messageboard')
-        expect(all).not.toContain('VERCEL_OIDC_TOKEN')
-        expect(all).not.toContain('jwtVerify')
-      },
-    )
-  }, 60_000)
-
   it('bundles a board that syncs and watches, with a provider and a backend of its own, and nothing from Node', async () => {
     await bundle(
       [
-        "import { board, type Backend } from '@vercel/board'",
-        "import { SyncProvider } from '@vercel/board/sync'",
+        "import { board, type Backend } from '@chroline/board'",
+        "import { SyncProvider } from '@chroline/board/sync'",
         '// A backend of its own, which answers the protocol somewhere: what a board that syncs in a browser runs on.',
         "const elsewhere = { routes: [], keeps: false, bind() {} } as unknown as Backend",
         'class Push extends SyncProvider {',
@@ -138,7 +119,7 @@ describe('board() in a browser', () => {
     // The engine's import IDs: `board-inbound`, the inbox item, and the write's index.
     const cases = [
       ['board-inbound', 'slack:C1|100', '0'],
-      ['board-inbound', 'github:vercel/board#216|comment:1', '3'],
+      ['board-inbound', 'github:acme/web#216|comment:1', '3'],
       ['board-inbound', 'ünïcode "quoted" \\ back', '1'],
       ['board-inbox', 'slack', 'slack:C1:100'],
       [],
@@ -150,7 +131,7 @@ describe('board() in a browser', () => {
   })
 })
 
-const pageToken = () => deploymentToken('page', 'prj_page', 'production')
+const pageToken = () => repoToken('acme/page')
 const Schema = eventSchema('push', 'message')
 
 /** A platform of the page's own: what it's sent arrives at its webhook, and what it posts is kept. */
@@ -183,7 +164,7 @@ class Push extends SyncProvider<z.infer<typeof Schema>> {
 describe('a board on another one, on the internal http() of the default build', () => {
   it('runs its watchers here, following the board it uses', async () => {
     const team = testBoard()
-    await team.createGrant({ principals: [{ kind: 'project', project: 'prj_page', environments: ['production'] }], can: { '*': 'all' } })
+    await team.createGrant({ principals: [{ kind: 'github', repository: 'acme/page' }], can: { '*': 'all' } })
     const reads: string[] = []
     const backend = http(BOARD_URL, {
       fetch: bearer((input, init) => {
@@ -200,7 +181,7 @@ describe('a board on another one, on the internal http() of the default build', 
       await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0))
       await julian('POST', '/messages', { channel: 'support', text: 'looking into it' })
       await vi.waitFor(() => expect(seen).toEqual(['looking into it']), { timeout: 5_000 })
-      // It registered nothing on the team's board.
+      // It registered nothing on the board it uses.
       expect((await caller(team.fetch, await pageToken())('GET', '/watchers')).body.watchers).toEqual([])
     } finally {
       backend.close()

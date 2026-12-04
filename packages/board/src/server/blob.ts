@@ -174,7 +174,7 @@ export async function startUpload(
  * Finishes a direct upload: once the store has exactly the bytes its start said, the board records
  * the attachment, as `writeUpload` does. Only its uploader may finish it (`ownUpload`); a second
  * finish answers the same attachment. It never reads the record before writing it: a store with a
- * cache (Vercel Blob's CDN) would keep that miss, and the post that names the file would find nothing.
+ * cache (a CDN in front of it) would keep that miss, and the post that names the file would find nothing.
  */
 export async function finishUpload(blob: BlobStore | null, id: string, caller: { id: string }): Promise<AttachmentType> {
   if (!blob) throw noBlob()

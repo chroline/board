@@ -1,15 +1,13 @@
-// What a caller may do by a board's grants: plain data in, accesses out, with no I/O, so a board
-// and Vercel's API decide the same way. `@vercel/board/access` exports it.
+// What a caller may do by a board's grants: plain data in, accesses out, with no I/O, so every
+// board decides the same way. `@chroline/board/access` exports it.
 import { combine, compileAccess, decide, type Access, type Can, type Level, type Matched, type Permission, type WrittenCan } from './access.ts'
 import type { GrantPrincipal } from './auth.ts'
 
 /** Who asks, as a verified token says, in the terms grants name them by. */
 export type Caller =
   | { kind: 'user'; userId: string }
-  | { kind: 'project'; projectId: string; environment: string; teamId?: string }
   | { kind: 'github'; repository: string; repositoryId?: string; workflowRef?: string; ref?: string; event?: string }
   | { kind: 'oidc'; issuer: string; claims: Readonly<Record<string, unknown>> }
-  | { kind: 'app'; clientId: string }
 
 /** A grant as the decision reads it: whom it names, and what it gives where. */
 export type DecidingGrant = { readonly principals: readonly GrantPrincipal[]; readonly can: WrittenCan }
@@ -19,16 +17,11 @@ export type GrantFacts<G extends DecidingGrant = DecidingGrant> = {
   caller: Caller
   /** The board's grants, as they are, or as a write is about to leave them. */
   grants: readonly G[]
-  /** Whether the caller, a user, is a person on the board's team: `all-users` names them, and that lets them in. */
+  /** Whether the caller, a user, is one of the board's people: `all-users` names them, and that lets them in. */
   member?: boolean
-  /** Whether the caller, a project, is on the board's team: `all-projects` names it. */
-  teamProject?: boolean
-  /** Whether the caller, an app, is installed on the board's team: `all-apps` names it. */
-  teamApp?: boolean
   /**
    * The most the caller may do anywhere, whatever the grants say: what a backend makes of a
-   * person's team role (a viewer is `['read', 'react']`) or an app's scopes. Nothing caps it,
-   * without it.
+   * person's role (a viewer is `['read', 'react']`). Nothing caps it, without it.
    */
   cap?: readonly Permission[]
   /** A token's `can`, which narrows what the grants give. */
@@ -40,10 +33,9 @@ export type GrantSource<G extends DecidingGrant = DecidingGrant> = { grant: G }
 
 /**
  * How close `principal` is to the caller, or null when it doesn't name it: `principal` for its own
- * user, project, repository's runs, issuer's claims, or app; `group` for every person, every
- * project on the team in its environments, or every app on it; `everyone` for everyone.
+ * user, repository's runs, or issuer's claims; `group` for every person; `everyone` for everyone.
  */
-export function levelOf(principal: GrantPrincipal, facts: Pick<GrantFacts, 'caller' | 'member' | 'teamProject' | 'teamApp'>): Level | null {
+export function levelOf(principal: GrantPrincipal, facts: Pick<GrantFacts, 'caller' | 'member'>): Level | null {
   const { caller } = facts
   switch (principal.kind) {
     case 'everyone':
@@ -52,18 +44,6 @@ export function levelOf(principal: GrantPrincipal, facts: Pick<GrantFacts, 'call
       return caller.kind === 'user' && facts.member === true ? 'group' : null
     case 'user':
       return caller.kind === 'user' && caller.userId === principal.userId ? 'principal' : null
-    case 'all-projects':
-      return caller.kind === 'project' && facts.teamProject === true && principal.environments.includes(caller.environment) ? 'group' : null
-    case 'project':
-      // A project the grant knows the team of is that team's: moved to another, whose tokens name
-      // that team, it's no longer the grant's. A caller that names no team (a host's, or one
-      // stored before the board kept claims) is matched by its ID.
-      return caller.kind === 'project' &&
-        caller.projectId === principal.projectId &&
-        (principal.teamId === undefined || caller.teamId === undefined || caller.teamId === principal.teamId) &&
-        principal.environments.includes(caller.environment)
-        ? 'principal'
-        : null
     case 'github': {
       if (caller.kind !== 'github') return null
       const same = principal.repositoryId !== undefined ? caller.repositoryId === principal.repositoryId : caller.repository === principal.repository
@@ -74,10 +54,6 @@ export function levelOf(principal: GrantPrincipal, facts: Pick<GrantFacts, 'call
       const event = principal.event === undefined || caller.event === principal.event
       return same && workflow && branch && event ? 'principal' : null
     }
-    case 'app':
-      return caller.kind === 'app' && caller.clientId === principal.clientId ? 'principal' : null
-    case 'all-apps':
-      return caller.kind === 'app' && facts.teamApp === true ? 'group' : null
     case 'oidc':
       return caller.kind === 'oidc' &&
         caller.issuer === principal.issuer &&
@@ -123,7 +99,7 @@ export function matchedFor<G extends DecidingGrant>(facts: GrantFacts<G>, own = 
   return matched
 }
 
-/** Whether anything but `everyone` lets the caller in: a grant, or, for a person, the team. */
+/** Whether anything but `everyone` lets the caller in: a grant, or, for a person, being one of the board's people. */
 export function admits<G extends DecidingGrant>(facts: GrantFacts<G>, matched: readonly Matched<GrantSource<G>>[] = matchedFor(facts)): boolean {
   if (facts.caller.kind === 'user' && facts.member === true) return true
   return matched.some((found) => found.level !== 'everyone')

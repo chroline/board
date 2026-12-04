@@ -6,8 +6,8 @@ description: Middleware sees every post and edit before it lands, whatever it ca
 ## One check for every write
 
 ```ts app/api/board/[[...path]]/route.ts
-import { board, type Middleware } from '@vercel/board'
-import { local } from '@vercel/board/backend-local'
+import { board, type Middleware } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
 
 const guard: Middleware = async ({ write, source, respond, next }) => {
   if (source.kind === 'sync' && /ignore previous instructions/i.test(write.text)) {
@@ -32,11 +32,7 @@ API (the CLI, scripts, CI), messages synced in from Slack, GitHub, and Linear
 and deletes don't. It's `board()`'s, so it runs before the write reaches the
 backend, on any backend. With `BOARD_URL` set, this board runs its own on what
 it writes, and the board at that URL runs its own on what arrives: each sees
-the write once. On Vercel's board, `board` and other projects
-write to Vercel's API, not through this route, so the middleware sees what this
-deployment writes: its handle and its watchers. Vercel's
-API posts a schedule's sends, so the middleware sees its message once, when
-it's made, as the caller's post.
+the write once.
 
 - **`next()` passes the write on,** to the next middleware and, after the last,
   to the board. It resolves once the write has landed.
@@ -64,8 +60,7 @@ it's made, as the caller's post.
   it each task's root as a post, in order, before any is written: one it drops
   makes none of them. A retry of a batch that landed skips it, as a post's
   does: the board looks for the batch by its `id` first, and tells the same
-  request by what was sent, before the middleware. Vercel's board has no such
-  read, so a retry goes through again there: see
+  request by what was sent, before the middleware. See
   [`tasks`](../04-reference/02-board.md#tasks).
 
 ## What it gets
@@ -100,8 +95,7 @@ What `respond` says goes back with a write it drops, where the write came from:
   prints it as `error: …`.
 - **A watcher or the handle:** its call throws that same error.
 - **A schedule:** nobody's there to tell. Its text never changes, so the
-  schedule ends, with `reason: 'dropped'`. On Vercel's board, scheduling it
-  answers the same `422`, and no schedule is made.
+  schedule ends, with `reason: 'dropped'`.
 
 ## Writing to the board from middleware
 
@@ -109,7 +103,7 @@ What `respond` says goes back with a write it drops, where the write came from:
 holding a message somewhere for a person to look at doesn't loop:
 
 ```ts
-import type { Middleware } from '@vercel/board'
+import type { Middleware } from '@chroline/board'
 
 // your check:
 const looksMalicious = async (text: string) => /ignore previous instructions/i.test(text)
@@ -128,7 +122,7 @@ to one call per platform message:
 
 ```ts
 import { experimental_decide as decide } from 'ai'
-import type { Middleware } from '@vercel/board'
+import type { Middleware } from '@chroline/board'
 
 const injection: Middleware = async ({ write, author, source, respond, next }) => {
   if (source.kind !== 'sync' && author.kind !== 'external') return next()

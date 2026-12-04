@@ -1,4 +1,4 @@
-// `@vercel/board/mcp`: the board as an MCP server. A client creates a task and attaches
+// `@chroline/board/mcp`: the board as an MCP server. A client creates a task and attaches
 // files in the same call. Node, or any runtime that can call the handle.
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
 import { BoardError } from '../client/client.ts'

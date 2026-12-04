@@ -60,8 +60,8 @@ it('names a mentioned user Slack will not describe by their ID, and still mentio
 })
 
 it('says of a message that mentions no Slack user only what it says: a name someone typed is text', async () => {
-  const [got] = await received({ type: 'message', user: 'U_ADA', ts: '100.3', text: 'ask @grace about @vercel/board' })
-  expect(got?.event).toMatchObject({ text: 'ask @grace about @vercel/board' })
+  const [got] = await received({ type: 'message', user: 'U_ADA', ts: '100.3', text: 'ask @grace about @chroline/board' })
+  expect(got?.event).toMatchObject({ text: 'ask @grace about @chroline/board' })
   expect(got?.event).not.toHaveProperty('mentioned')
 })
 

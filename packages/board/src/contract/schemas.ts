@@ -133,7 +133,7 @@ export const Emoji = z
   .regex(/^[a-z0-9_+-]+$/, 'invalid emoji name')
   .refine(notInherited, 'emoji name is a reserved name')
 
-/** `vercel:user:u_abc123`, or `vercel:user:u_abc123+claude` for a profile. */
+/** `local:user:ada`, or `local:user:ada+claude` for a profile. */
 export const ActorId = z.string().min(1).max(256)
 
 /** What an actor is: a `person`, an `agent` acting for a principal (`--as claude`), a deployment, a workflow, or a platform user (`external`). */
@@ -172,7 +172,7 @@ export const Author = z.object({
 export const authorView = ({ actor, principal, profile }: Author): Author => ({ actor, principal, profile })
 
 /** 128 random bits, base64url: an attachment is named by an ID nobody can guess. */
-/** 128 random bits, base64url, as a board on this machine makes them; or `att_` and a UUID, as Vercel's board does. */
+/** 128 random bits, base64url, as a board on this machine makes them; or `att_` and a UUID, as another store may. */
 export const AttachmentId = z.string().regex(/^(?:[A-Za-z0-9_-]{22}|att_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/, 'invalid attachment id')
 
 /** A file on a message. The board records `type` and `size` from what it stored, never from the request. */

@@ -28,8 +28,8 @@ function same(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && same(a[key], b[key]))
 }
 
-// What each format takes: what ajv-formats 2.1.1 takes in its full mode, which is what Vercel's
-// API takes, so a value gets one answer on a board anywhere and on Vercel's. These are that
+// What each format takes: what ajv-formats 2.1.1 takes in its full mode, so a value gets one
+// answer on a board anywhere and in tools that use that library. These are that
 // library's definitions (MIT, https://github.com/ajv-validator/ajv-formats), kept as they are,
 // oddities included: a leading zero in an IPv4 address, any two digits in a time's offset. None
 // takes a millisecond on the longest message.
@@ -138,8 +138,7 @@ function problemIn(schema: unknown, value: unknown, at: string): string | null {
     if (typeof schema.minItems === 'number' && value.length < schema.minItems) return `${it} must have at least ${schema.minItems} items`
     if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) return `${it} must have at most ${schema.maxItems} items`
     // One schema for every item, or a list of them, one for each place. Items past the list are
-    // free: no registry takes `additionalItems`, and Vercel's takes a list only with `minItems` and
-    // `maxItems` at its length.
+    // free: no registry takes `additionalItems`.
     const places = Array.isArray(schema.items) ? schema.items : null
     if (schema.items !== undefined)
       for (let index = 0; index < (places ? Math.min(places.length, value.length) : value.length); index++) {

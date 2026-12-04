@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { checkDefinition, SCHEMA_FORMATS } from '../src/contract/data-schemas.ts'
 import { checkValue } from '../src/contract/data-values.ts'
 
-// `checkValue` against the validator Vercel's API checks a value with, set up as that API sets it
-// up: a board anywhere and Vercel's give a value one answer. The versions are pinned in
+// `checkValue` against ajv with ajv-formats, the reference validator, set up in strict mode: a board
+// and a tool built on that library give a value one answer. The versions are pinned in
 // `devDependencies`: a format's edges moved between releases of ajv-formats.
 
 /** Whether the reference takes `value` under `schema`, or null for a schema it won't compile. */
@@ -41,14 +41,14 @@ const SAMPLES: Record<(typeof SCHEMA_FORMATS)[number], string[]> = {
     `${x(65)}@b.c`, `a@${x(64)}.com`, `a@${`${x(60)}.`.repeat(5)}com`, "a!#$%&'*+/=?^_`{|}~-@b.c", 'a@b..c', 'a@.b.c', '',
   ],
   uri: [
-    'https://vercel.com/x?y=1', 'https://x.com/<a>', 'a:b', 'http://x.com/a b', 'mailto:ada@example.com', 'urn:uuid:123e4567-e89b-12d3-a456-426614174000', 'https://x.com/%zz', 'https://x.com/a%20b', 'https://[::1]/', 'https://[::1', 'HTTP://X.COM',
+    'https://example.com/x?y=1', 'https://x.com/<a>', 'a:b', 'http://x.com/a b', 'mailto:ada@example.com', 'urn:uuid:123e4567-e89b-12d3-a456-426614174000', 'https://x.com/%zz', 'https://x.com/a%20b', 'https://[::1]/', 'https://[::1', 'HTTP://X.COM',
     'x:', 'a:', 'a://', 'https://', '1a:b', 'https://x.com/"q"', 'https://x.com/{a}', 'https://x.com/a\\b', 'https://x.com/a^b', 'https://x.com/`', 'https://x.com/|', 'ftp://user:pw@host:21/x', 'https://x.com#frag', 'https://x.com?#',
-    'https://x.com/a#b#c', '#frag', '//x.com', 'https://x.com/ü', 'https://x.com:port/', 'https://x.com:8080/', 'https://x.com/[a]', 'file:///etc/hosts', 'a+b.c-d:e', 'https://exa_mple.com', 'vercel.com', 'a:/', 'a:?', 'a:#', 'https://256.1.1.1/', 'https://1.2.3.4:/', '',
+    'https://x.com/a#b#c', '#frag', '//x.com', 'https://x.com/ü', 'https://x.com:port/', 'https://x.com:8080/', 'https://x.com/[a]', 'file:///etc/hosts', 'a+b.c-d:e', 'https://exa_mple.com', 'example.com', 'a:/', 'a:?', 'a:#', 'https://256.1.1.1/', 'https://1.2.3.4:/', '',
   ],
   uuid: ['123e4567-e89b-12d3-a456-426614174000', 'urn:uuid:123e4567-e89b-12d3-a456-426614174000', '123E4567-E89B-12D3-A456-426614174000', 'URN:UUID:123e4567-e89b-12d3-a456-426614174000', '123e4567e89b12d3a456426614174000', '{123e4567-e89b-12d3-a456-426614174000}', '123e4567', '123e4567-e89b-12d3-a456-42661417400g', '123e4567-e89b-12d3-a456-4266141740000', '00000000-0000-0000-0000-000000000000', ''],
   hostname: [
-    'api.vercel.com', 'a', 'a.', 'a..b', '-a', 'a-', 'a-b', 'a_b', 'A.B', x(63), x(64), `${x(63)}.${x(63)}.${x(63)}.${x(61)}`, `${x(63)}.${x(63)}.${x(63)}.${x(62)}`, `${x(63)}.${x(63)}.${x(63)}.${x(61)}.`, `${x(63)}.${x(63)}.${x(63)}.${x(62)}.`,
-    '1.2.3.4', '', '.', 'a.b.', 'a.b..', 'a b', 'ü.com', 'xn--bcher-kva.com', '-api.vercel.com', 'api-.vercel.com',
+    'api.example.com', 'a', 'a.', 'a..b', '-a', 'a-', 'a-b', 'a_b', 'A.B', x(63), x(64), `${x(63)}.${x(63)}.${x(63)}.${x(61)}`, `${x(63)}.${x(63)}.${x(63)}.${x(62)}`, `${x(63)}.${x(63)}.${x(63)}.${x(61)}.`, `${x(63)}.${x(63)}.${x(63)}.${x(62)}.`,
+    '1.2.3.4', '', '.', 'a.b.', 'a.b..', 'a b', 'ü.com', 'xn--bcher-kva.com', '-api.example.com', 'api-.example.com',
   ],
   ipv4: ['1.2.3.4', '10.0.0.255', '10.0.0.256', '01.2.3.4', '1.2.3.04', '10.0.0.01', '00.0.0.0', '000.0.0.0', '0000.0.0.0', '1.2.3.004', '09.1.1.1', '199.1.1.1', '299.1.1.1', '1.2.3', '1.2.3.4.5', '0.0.0.0', '255.255.255.255', '1.2.3.4 ', '1.2.3.-4', '1.2.3.', '.1.2.3', '1..2.3', '1.2.3.4\n', '1.2.3.1e1', '١.2.3.4', ''],
   ipv6: [
@@ -168,7 +168,7 @@ function generator(start: number) {
   return { schema, value, valueFor }
 }
 
-describe('a value, as Vercel\'s API would take it', () => {
+describe('a value, as the reference validator takes it', () => {
   it('gets the same answer for every format, at what it ordinarily holds and at its edges', () => {
     const disagree: string[] = []
     for (const format of SCHEMA_FORMATS) {
@@ -192,7 +192,7 @@ describe('a value, as Vercel\'s API would take it', () => {
     expect(values.map((value) => checkValue(schema, value) === null)).toEqual(values.map(takes))
     expect(checkValue(schema, { pair: [4, 'cpu'] })).toBe('pair[0] must be a string')
     expect(checkValue(schema, { pair: ['cpu', 4] })).toBeNull()
-    // What would say more of the items past a list, `additionalItems`, no registry takes: not a board's, and not Vercel's, whose keywords are a board's.
+    // What would say more of the items past a list, `additionalItems`, no registry takes: not a board's, nor the reference's, set up with a board's keywords.
     expect(checkDefinition({ type: 'object', properties: { pair: { type: 'array', items: { type: 'string' }, additionalItems: false } } })).toMatch(/additionalItems/)
   })
 

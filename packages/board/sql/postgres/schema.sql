@@ -1,4 +1,4 @@
--- The tables of a board on Postgres (@vercel/board/backend-postgres): those that keep
+-- The tables of a board on Postgres (@chroline/board/backend-postgres): those that keep
 -- its log, then those it reads from. Its files live in the blob store you pass it. Apply this file before the first
 -- deploy, and again when a board release says the tables changed, or pass
 -- postgres({ autoMigrate: true }) to have the board apply it. Every statement creates

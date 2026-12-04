@@ -1,7 +1,6 @@
-import type { BoardEventView, GrantView, ManagedSyncView, Me, MessageView, PrincipalView, ScheduleView, SourceRead, SyncedView, TaskView, ThreadSummaryView } from '../api/routes.ts'
+import type { BoardEventView, GrantView, Me, MessageView, PrincipalView, ScheduleView, SourceRead, SyncedView, TaskView, ThreadSummaryView } from '../api/routes.ts'
 import { displayEmoji } from '../contract/emoji.ts'
 import { fileSize } from '../contract/files.ts'
-import { byVercelBot, displayText } from '../contract/bots.ts'
 import { extractMentions, isEmail, replaceMentions } from '../contract/mentions.ts'
 import { findBlocks } from '../contract/blocks.ts'
 import { shownName, type Via } from '../contract/profiles.ts'
@@ -93,9 +92,9 @@ function shownText(message: Pick<MessageView, 'text' | 'by' | 'blocks' | 'from' 
   // A mention is stored as `@[actor-id]`: it reads as the handle of who it mentions, which is what to type for
   // them, where they're known. `--json` has the ID.
   const said = replaceMentions(message.text, (token) => (token.kind === 'actor' && handles.has(token.actor) ? `@${handles.get(token.actor)}` : null))
-  const text = displayText(said, byVercelBot(message, message.author))
+  const text = said
   // Only what the board lists as blocks: a fence in a platform's text stays as it was written.
-  if (!message.blocks?.length || text !== said) return text
+  if (!message.blocks?.length) return text
   let out = ''
   let at = 0
   for (const found of findBlocks(text)) {
@@ -143,7 +142,7 @@ const noteLine = (text: string, max = 60) => {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line
 }
 
-/** The profile an actor ID names (`vercel:user:u_abc+fixer` is `fixer`), or the ID itself when it names none. */
+/** The profile an actor ID names (`local:user:ada+fixer` is `fixer`), or the ID itself when it names none. */
 const profileOf = (actor: string) => (actor.includes('+') ? actor.slice(actor.lastIndexOf('+') + 1) : actor)
 
 /** How long a lease has left, as a duration flag would say it, to the minute from a minute up: `15m`, `45s`. */
@@ -289,13 +288,11 @@ const table = (rows: string[][]) => {
 /** A workflow as people name it: `ci.yml` for `.github/workflows/ci.yml`. */
 const workflowName = (workflow: string) => workflow.replace(/^\.github\/workflows\/(?=[^/]+$)/, '')
 
-/** A principal as the flags that name it: `--user ada@acme.com`, `--project web --environment production,preview`. */
+/** A principal as the flags that name it: `--user ada@example.com`, `--github acme/web --workflow ci.yml`. */
 export function principalFlags(principal: PrincipalView): string {
   switch (principal.kind) {
     case 'user':
       return `--user ${principal.email ?? principal.userId}`
-    case 'project':
-      return `--project ${principal.name ?? principal.projectId} --environment ${principal.environments.join(',')}`
     case 'github':
       return [
         `--github ${principal.repository}`,
@@ -305,10 +302,6 @@ export function principalFlags(principal: PrincipalView): string {
       ].join(' ')
     case 'oidc':
       return [`--oidc ${principal.issuer}`, ...Object.entries(principal.claims).flatMap(([name, value]) => [value].flat().map((one) => `--claim ${name}=${one}`))].join(' ')
-    case 'all-projects':
-      return `--all-projects --environment ${principal.environments.join(',')}`
-    case 'app':
-      return `--app ${principal.name ?? principal.clientId}`
     default:
       return `--${principal.kind}`
   }
@@ -316,8 +309,8 @@ export function principalFlags(principal: PrincipalView): string {
 
 /**
  * What a grant lets do, as `--can` writes it, `security/=none ci/=read,post`, or in words for
- * `*` alone: `read post react label`, or `everything your role allows` for all of it where team
- * roles cap it.
+ * `*` alone: `read post react label`, or `everything your role allows` for all of it where a
+ * role caps it.
  */
 export function grantCan(can: GrantView['can'], capped: boolean): string {
   const patterns = Object.keys(can)
@@ -358,16 +351,6 @@ const until = (iso: string, now: number) => {
   return `in ${span(ms < 60_000 ? Math.ceil(ms / 1000) * 1000 : Math.ceil(ms / 60_000) * 60_000)}`
 }
 
-/**
- * A sync the board runs itself: its ID, its channel, and what it syncs with, as the command that
- * made it says it. One that isn't running says so last, and why.
- */
-export function formatManagedSync(sync: ManagedSyncView): string {
-  const what = sync.slack ? `${sync.slack.app}:${sync.slack.name ? `#${sync.slack.name}` : sync.slack.channel}` : sync.source
-  const held = sync.state === 'active' ? [] : [sync.reason ? `${sync.state}: ${sync.reason}` : sync.state]
-  return [sync.id, sync.channel, what, ...held].join('  ')
-}
-
 /** One schedule: what it sends, when, where, and how it stops. */
 export function formatSchedule(schedule: ScheduleView, options: { pad?: string; now?: number } = {}): string {
   const now = options.now ?? Date.now()
@@ -396,7 +379,7 @@ export function formatSchedule(schedule: ScheduleView, options: { pad?: string; 
         : 'done'
   const sent = schedule.sent > 0 ? ` · ${schedule.sent} sent` : ''
   const files = schedule.attachments.length ? ` · ${schedule.attachments.length} ${schedule.attachments.length === 1 ? 'file' : 'files'}` : ''
-  const text = displayText(schedule.text, byVercelBot(schedule, null))
+  const text = schedule.text
   return [
     `${pad}${schedule.id}  ${where} · ${repeat}${stop} · ${when}${sent}${files} · by ${authorName(schedule)}`,
     indent(text || '(no text)', `${pad}    `),

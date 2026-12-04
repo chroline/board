@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { checkGrantChange, explainGrants, grantAccess, subPrefix, type DecidingGrant, type GrantFacts, type GrantShape } from '../src/access/index.ts'
 
-// The grant decision as Vercel's API makes it with board's code: plain data in, accesses out.
+// The grant decision as every board makes it: plain data in, accesses out.
 
 const ALL = ['read', 'post', 'react', 'label', 'sync', 'manage']
 const g1: DecidingGrant = { principals: [{ kind: 'all-users' }], can: { '*': 'all' } }
-const g2: DecidingGrant = { principals: [{ kind: 'all-projects', environments: ['production', 'preview', 'development'] }], can: { '*': ['read', 'post', 'react', 'label', 'sync'] } }
-const g3: DecidingGrant = { principals: [{ kind: 'all-apps' }], can: { '*': ['read', 'post', 'react', 'label'] } }
 const lock: DecidingGrant = { principals: [{ kind: 'everyone' }], can: { 'security/': [] } }
 const bob = { caller: { kind: 'user', userId: 'u_bob' }, member: true } as const
 const summaries = (facts: GrantFacts) => {
@@ -15,7 +13,7 @@ const summaries = (facts: GrantFacts) => {
 }
 
 describe('grantAccess', () => {
-  it("lets in a person on the team, by every grant that names them, and gives what's closest where it's most specific", () => {
+  it("lets in one of the board's people, by every grant that names them, and gives what's closest where it's most specific", () => {
     const alice: DecidingGrant = { principals: [{ kind: 'user', userId: 'u_alice' }, { kind: 'user', userId: 'u_bob' }], can: { 'security/': 'all' } }
     expect(summaries({ ...bob, grants: [g1, lock] })).toEqual({ caller: { '*': ALL, 'security/': [] }, own: { '*': ALL } })
     expect(summaries({ ...bob, grants: [g1, lock, alice] })).toEqual({ caller: { '*': ALL }, own: { '*': ALL } })
@@ -23,21 +21,8 @@ describe('grantAccess', () => {
     const reads: DecidingGrant = { principals: [{ kind: 'user', userId: 'u_bob' }], can: { 'dev/': ['read'] } }
     const posts: DecidingGrant = { principals: [{ kind: 'user', userId: 'u_bob' }], can: { 'dev/': ['post'] } }
     expect(summaries({ ...bob, grants: [g1, reads, posts, { principals: [{ kind: 'everyone' }], can: { 'dev/': ['label'] } }] })?.caller).toEqual({ '*': ALL, 'dev/': ['read', 'post'] })
-    // Off the team, nothing lets a user in, and everyone's grant lets in no one.
+    // Nothing lets in a user who isn't one of the board's people, and everyone's grant lets in no one.
     expect(grantAccess({ caller: { kind: 'user', userId: 'u_mallory' }, member: false, grants: [g1, { principals: [{ kind: 'everyone' }], can: { '*': ['read'] } }] })).toBeNull()
-  })
-
-  it("keeps a project to the team its grant knows, and matches one that names no team by its ID", () => {
-    const named: DecidingGrant = { principals: [{ kind: 'project', projectId: 'prj_web', environments: ['production'], teamId: 'team_acme' }], can: { '*': ['read'] } }
-    const web = (teamId?: string): GrantFacts => ({ caller: { kind: 'project', projectId: 'prj_web', environment: 'production', ...(teamId ? { teamId } : {}) }, grants: [named] })
-    expect(summaries(web('team_acme'))?.caller).toEqual({ '*': ['read'] })
-    // Moved to another team, whose ID its tokens now carry: the grant is no longer its.
-    expect(grantAccess(web('team_other'))).toBeNull()
-    // A caller that names no team, as a host's deployment, is its ID.
-    expect(summaries(web())?.caller).toEqual({ '*': ['read'] })
-    // A grant that knows no team, as a local board's outside a linked project, is the ID on any team.
-    const anywhere: DecidingGrant = { principals: [{ kind: 'project', projectId: 'prj_web', environments: ['production'] }], can: { '*': ['read'] } }
-    expect(summaries({ ...web('team_other'), grants: [anywhere] })?.caller).toEqual({ '*': ['read'] })
   })
 
   it('matches a workflow by the whole of its workflow_ref, so another file whose name starts the same gets nothing', () => {
@@ -52,20 +37,15 @@ describe('grantAccess', () => {
     expect(summaries({ ...bob, grants: [g1], can: { 'dev/': ['read', 'post'] } })?.caller).toEqual({ 'dev/': ['read', 'post'] })
   })
 
-  it("lets in a project, a run, an issuer's token, and an app, each as its principal or its group names it", () => {
-    const web = { caller: { kind: 'project', projectId: 'prj_web', environment: 'preview' }, teamProject: true } as const
-    expect(summaries({ ...web, grants: [g1, g2] })?.caller).toEqual({ '*': ['read', 'post', 'react', 'label', 'sync'] })
-    expect(grantAccess({ ...web, teamProject: false, grants: [g1, g2] })).toBeNull()
+  it("lets in a run and an issuer's token, each as its principal names it", () => {
     const run = { caller: { kind: 'github', repository: 'acme/web', repositoryId: '7', workflowRef: 'acme/web/.github/workflows/ci.yml@refs/heads/main', ref: 'refs/heads/main', event: 'push' } } as const
     const ci: DecidingGrant = { principals: [{ kind: 'github', repository: 'acme/web', repositoryId: '7', workflow: '.github/workflows/ci.yml', branch: 'main' }], can: { 'ci/': ['post'] } }
     expect(summaries({ ...run, grants: [ci] })?.caller).toEqual({ 'ci/': ['post'] })
     expect(grantAccess({ caller: { ...run.caller, ref: 'refs/heads/dev' }, grants: [ci] })).toBeNull()
     const gitlab: DecidingGrant = { principals: [{ kind: 'oidc', issuer: 'https://gitlab.com', claims: { sub: 'project_path:acme/api:*', project_id: ['42', '43'] } }], can: { 'ci/': ['post'] } }
     expect(grantAccess({ caller: { kind: 'oidc', issuer: 'https://gitlab.com', claims: { sub: 'project_path:acme/api:ref_type:branch:ref:main', project_id: 43 } }, grants: [gitlab] })).not.toBeNull()
-    const app = { caller: { kind: 'app', clientId: 'cl_ship' }, teamApp: true } as const
-    expect(summaries({ ...app, grants: [g3] })?.caller).toEqual({ '*': ['read', 'post', 'react', 'label'] })
-    expect(summaries({ ...app, grants: [g3, { principals: [{ kind: 'app', clientId: 'cl_ship' }], can: { 'ship/': 'all' } }] })?.caller).toEqual({ '*': ['read', 'post', 'react', 'label'], 'ship/': ALL })
-    expect(grantAccess({ ...app, teamApp: false, grants: [g3] })).toBeNull()
+    // The board's people's grant names no run.
+    expect(grantAccess({ ...run, grants: [g1] })).toBeNull()
   })
 
   it("matches an issuer's sub by how it starts where it ends in :* or /*, and every other value exactly", () => {
@@ -82,19 +62,19 @@ describe('grantAccess', () => {
     expect(['acme-evil', 'anyone', 'acme*', '*'].map(storedLets)).toEqual([false, false, true, true])
   })
 
-  it('lets an app capped by its scope, or narrowed where everyone reads, let no one in', () => {
-    const app = { caller: { kind: 'app', clientId: 'cl_ship' }, teamApp: true } as const
-    const manages: DecidingGrant = { principals: [{ kind: 'app', clientId: 'cl_ship' }], can: { '*': 'all' } }
+  it('lets a run capped below manage, or narrowed where everyone reads, let no one in', () => {
+    const run = { caller: { kind: 'github', repository: 'acme/ship' } } as const
+    const manages: DecidingGrant = { principals: [{ kind: 'github', repository: 'acme/ship' }], can: { '*': 'all' } }
     const reads: DecidingGrant = { principals: [{ kind: 'everyone' }], can: { 'open/': ['read'] } }
     const changed: GrantShape = { principals: [{ kind: 'github' }], can: { 'dev/': ['post'] } }
-    const after: GrantShape[] = [g3, manages, reads, changed]
-    // Its scope lets it read and post, never manage.
-    const capped = grantAccess({ ...app, grants: [g3, manages, reads], cap: ['read', 'post', 'react', 'label', 'sync'] })!
+    const after: GrantShape[] = [manages, reads, changed]
+    // Its cap lets it read and post, never manage.
+    const capped = grantAccess({ ...run, grants: [manages, reads], cap: ['read', 'post', 'react', 'label', 'sync'] })!
     expect(checkGrantChange({ ...capped, after, changed })).toEqual({ reason: 'reach', pattern: 'dev/', permission: 'manage' })
     // Narrowed out of open/, which everyone reads: anyone it lets in would read it.
-    const narrowed = grantAccess({ ...app, grants: [g3, manages, reads], can: { '*': 'all', 'open/': [] } })!
+    const narrowed = grantAccess({ ...run, grants: [manages, reads], can: { '*': 'all', 'open/': [] } })!
     expect(checkGrantChange({ ...narrowed, after, changed })).toEqual({ reason: 'admission', pattern: 'open/', permission: 'read' })
-    expect(checkGrantChange({ ...grantAccess({ ...app, grants: [g3, manages, reads] })!, after, changed })).toBeNull()
+    expect(checkGrantChange({ ...grantAccess({ ...run, grants: [manages, reads] })!, after, changed })).toBeNull()
   })
 })
 
@@ -113,7 +93,7 @@ describe('explainGrants', () => {
     // A viewer's cap takes what g1 gives down to it, and a token narrows what's left.
     expect(explainGrants({ ...bob, grants: [g1], cap: ['read', 'react'] }, 'dev')).toMatchObject({ pattern: '*', level: 'group', grants: [g1], capped: true, permissions: ['read', 'react'] })
     expect(explainGrants({ ...bob, grants: [g1], can: { 'dev/': ['read'] } }, 'dev/x')).toMatchObject({ capped: false, permissions: ['read'] })
-    // Nothing lets a user off the team in, so not even everyone's grant decides for them.
+    // Nothing lets in a user who isn't one of the board's people, so not even everyone's grant decides for them.
     const none = { pattern: null, over: [], level: null, grants: [], capped: false, permissions: [] }
     expect(explainGrants({ caller: { kind: 'user', userId: 'u_mallory' }, member: false, grants: [g1, lock] }, 'security/incidents')).toEqual(none)
   })

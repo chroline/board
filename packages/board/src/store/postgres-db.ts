@@ -15,7 +15,7 @@ export class TablesNotConfiguredError extends Error {
 }
 
 /** Where the package ships the schema, as an app that installs it finds it. */
-export const SCHEMA_FILE = 'node_modules/@vercel/board/sql/postgres/schema.sql'
+export const SCHEMA_FILE = 'node_modules/@chroline/board/sql/postgres/schema.sql'
 
 /**
  * What a role other than the one that applied `schema.sql` needs: the file keeps `a2_batch`, which
@@ -109,7 +109,7 @@ export const SCHEMA_VERSION_KEY = 'postgres_schema'
  * keep the log, then board's tables, so a database needs one file.
  */
 export function schemaBody(a2: string): string {
-  return `-- The tables of a board on Postgres (@vercel/board/backend-postgres): those that keep
+  return `-- The tables of a board on Postgres (@chroline/board/backend-postgres): those that keep
 -- its log, then those it reads from. Its files live in the blob store you pass it. Apply this file before the first
 -- deploy, and again when a board release says the tables changed, or pass
 -- postgres({ autoMigrate: true }) to have the board apply it. Every statement creates

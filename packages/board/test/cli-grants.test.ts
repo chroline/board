@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { principalsIn } from '../src/cli/grants.ts'
 import { env, url, useBoard, vb } from './cli-harness.ts'
-import { localUserToken, personToken, workflowToken } from './tokens.ts'
+import { localUserToken, workflowToken } from './tokens.ts'
+import { memberToken } from './harness.ts'
 
 useBoard()
 // As `board serve`'s own user, the board's owner, whom no grant limits.
@@ -12,10 +13,10 @@ beforeAll(async () => {
   env.BOARD_TOKEN = await localUserToken('julian', url)
 })
 
-/** The board's grants, back to the three it starts with. */
+/** The board's grants, back to the one it starts with. */
 async function startOver() {
   const { stdout } = await vb(['grants', '--json'])
-  for (const { id } of JSON.parse(stdout).grants as { id: string }[]) if (!['g1', 'g2', 'g3'].includes(id)) await vb(['grants', 'revoke', id])
+  for (const { id } of JSON.parse(stdout).grants as { id: string }[]) if (id !== 'g1') await vb(['grants', 'revoke', id])
 }
 
 /** `grants create`, and the ID it made. */
@@ -33,36 +34,30 @@ describe('cli grants', () => {
     expect(closed.stdout).toBe(`created ${closed.id}  --everyone  security/=none\n`)
     const people = await create('--user', 'u_alice', '--user', 'u_bob', '--can', 'security/=all')
     expect(people.stdout).toBe(`created ${people.id}  --user u_alice --user u_bob  security/=all\n`)
-    // -p and -e, as the Vercel CLI writes them, and -e repeated, gathered into one list.
-    const project = await create('-p', 'prj_sec', '-e', 'production', '-e', 'preview', '--can', 'security/=read,post', '--can', 'dev/=read')
-    expect(project.stdout).toBe(`created ${project.id}  --project prj_sec --environment production,preview  dev/=read security/=read,post\n`)
+    // --can repeated, gathered into one map.
+    const both = await create('--user', 'u_sec', '--can', 'security/=read,post', '--can', 'dev/=read')
+    expect(both.stdout).toBe(`created ${both.id}  --user u_sec  dev/=read security/=read,post\n`)
     const runs = await create('--github', 'acme/web', '--workflow', 'ci.yml', '--git-branch', 'main', '--github', 'acme/api', '--workflow', 'deploy.yml', '--can', 'ci/=post')
     expect(runs.stdout).toBe(`created ${runs.id}  --github acme/web --workflow ci.yml --git-branch main --github acme/api --workflow deploy.yml  ci/=post\n`)
     const issuer = await create('--oidc', 'https://gitlab.com', '--claim', 'sub=project_path:acme/api:*', '--claim', 'project_id=42', '--can', 'ci/=post')
     expect(issuer.stdout).toBe(`created ${issuer.id}  --oidc https://gitlab.com --claim project_id=42 --claim sub=project_path:acme/api:*  ci/=post\n`)
-    // A project without --environment is its production deployments.
-    const web = await create('--project', 'prj_web', '--can', 'web/=all')
-    expect(web.stdout).toBe(`created ${web.id}  --project prj_web --environment production  web/=all\n`)
-    // An app by its client ID, as a board that verifies tokens itself takes it.
-    const app = await create('--app', 'cl_ship', '--can', 'ship/=post')
-    expect(app.stdout).toBe(`created ${app.id}  --app cl_ship  ship/=post\n`)
+    // Every person on the board.
+    const all = await create('--all-users', '--can', 'web/=read')
+    expect(all.stdout).toBe(`created ${all.id}  --all-users  web/=read\n`)
 
     // Each column as wide as its widest cell, two spaces apart.
     const width = 93
     expect((await vb(['grants'])).stdout).toBe(
       [
         ['g1', '--all-users', 'everything'],
-        ['g2', '--all-projects --environment production,preview,development', 'read post react label sync'],
-        ['g3', '--all-apps', 'read post react label'],
         [closed.id, '--everyone', 'security/=none'],
         [people.id, '--user u_alice --user u_bob', 'security/=all'],
-        [project.id, '--project prj_sec --environment production,preview', 'dev/=read security/=read,post'],
+        [both.id, '--user u_sec', 'dev/=read security/=read,post'],
         [runs.id, '--github acme/web --workflow ci.yml --git-branch main --github acme/api --workflow deploy.yml', 'ci/=post'],
         [issuer.id, '--oidc https://gitlab.com --claim project_id=42 --claim sub=project_path:acme/api:*', 'ci/=post'],
-        [web.id, '--project prj_web --environment production', 'web/=all'],
-        [app.id, '--app cl_ship', 'ship/=post'],
+        [all.id, '--all-users', 'web/=read'],
       ]
-        .map(([id, principals, can]) => `${id!.padEnd(3)}  ${principals!.padEnd(width)}  ${can}\n`)
+        .map(([id, principals, can], _, rows) => `${id!.padEnd(Math.max(...rows.map((row) => row[0]!.length)))}  ${principals!.padEnd(width)}  ${can}\n`)
         .join(''),
     )
     const listed = JSON.parse((await vb(['grants', '--json'])).stdout).grants as { id: string; principals: unknown[] }[]
@@ -70,56 +65,40 @@ describe('cli grants', () => {
       { kind: 'github', repositoryId: null, repository: 'acme/web', workflow: '.github/workflows/ci.yml', branch: 'main' },
       { kind: 'github', repositoryId: null, repository: 'acme/api', workflow: '.github/workflows/deploy.yml' },
     ])
-    // --branch is --git-branch now, as the Vercel CLI names a Git branch.
+    // --branch is --git-branch now.
     expect(await vb(['grants', 'create', '--github', 'acme/web', '--branch', 'main', '--can', 'ci/=post'])).toMatchObject({ code: 2, stderr: expect.stringMatching(/^error: Unknown option --branch for board grants\./) })
     const help = (await vb(['grants', 'create', '--help'])).stdout
-    expect(help).toMatch(/\n  -p, --project <name\|id>\.\.\. +a project's deployments\n/)
-    expect(help).toMatch(/\n  -e, --environment <environment>\.\.\. +where its --project runs/)
+    expect(help).not.toMatch(/--project|--environment|--app/)
     expect(help).toMatch(/\n  --git-branch <branch>\.\.\. +its --github's branch\n/)
   }, 30_000)
 
   it('updates a grant by its ID: adds and removes principals, and replaces its can', async () => {
     const { id } = await create('--user', 'u_alice', '--user', 'u_bob', '--can', 'security/=all')
     expect((await vb(['grants', 'update', id, '--add-user', 'u_carol'])).stdout).toBe(`updated ${id}  --user u_alice --user u_bob --user u_carol  security/=all\n`)
-    const project = await create('--project', 'prj_sec', '--environment', 'production', '--can', 'security/=read,post')
-    // Adding a project it names already adds the environments.
-    expect((await vb(['grants', 'update', project.id, '--add-project', 'prj_sec', '--environment', 'preview'])).stdout).toBe(
-      `updated ${project.id}  --project prj_sec --environment production,preview  security/=read,post\n`,
-    )
-    // Removing and adding it back in one update narrows it.
-    expect((await vb(['grants', 'update', project.id, '--remove-project', 'prj_sec', '--add-project', 'prj_sec', '--environment', 'preview', '--can', 'security/=read'])).stdout).toBe(
-      `updated ${project.id}  --project prj_sec --environment preview  security/=read\n`,
+    const runs = await create('--github', 'acme/web', '--workflow', 'ci.yml', '--can', 'security/=read,post')
+    // Removing a repository's runs and adding them back in one update changes how it's named.
+    expect((await vb(['grants', 'update', runs.id, '--remove-github', 'acme/web', '--add-github', 'acme/web', '--workflow', 'deploy.yml', '--can', 'security/=read'])).stdout).toBe(
+      `updated ${runs.id}  --github acme/web --workflow deploy.yml  security/=read\n`,
     )
     expect((await vb(['grants', 'update', id, '--remove-user', 'u_alice', '--add-github', 'acme/web', '--workflow', 'ci.yml'])).stdout).toBe(
       `updated ${id}  --user u_bob --user u_carol --github acme/web --workflow ci.yml  security/=all\n`,
     )
-    // Every app on the team, in place of one.
-    const app = await create('--app', 'cl_ship', '--can', 'ship/=post')
-    expect((await vb(['grants', 'update', app.id, '--add-all-apps', '--remove-app', 'cl_ship'])).stdout).toBe(`updated ${app.id}  --all-apps  ship/=post\n`)
+    // Every person on the board, in place of one.
+    const one = await create('--user', 'u_ship', '--can', 'ship/=post')
+    expect((await vb(['grants', 'update', one.id, '--add-all-users', '--remove-user', 'u_ship'])).stdout).toBe(`updated ${one.id}  --all-users  ship/=post\n`)
     const json = JSON.parse((await vb(['grants', 'update', id, '--can', 'security/=read', '--json'])).stdout)
     expect(json).toMatchObject({ grant: { id, can: { 'security/': ['read'] } }, outcome: 'updated' })
   }, 30_000)
 
-  it("says how to drop one environment, and refuses an update that changes nothing or names a principal it can't", async () => {
-    const { id } = await create('--project', 'prj_sec', '--environment', 'production,preview', '--can', 'security/=read')
-    const narrowed = await vb(['grants', 'update', id, '--remove-project', 'prj_sec', '--environment', 'preview'])
-    expect(narrowed).toMatchObject({ code: 2, stdout: '' })
-    expect(narrowed.stderr).toBe(
-      [
-        'error: --remove-project prj_sec removes it whatever its environments, so it takes no --environment.',
-        '',
-        '  Remove it and add it back with the environments it keeps:',
-        `    board grants update ${id} --remove-project prj_sec --add-project prj_sec --environment <ENVIRONMENTS>`,
-        '',
-      ].join('\n'),
-    )
+  it("refuses an update that changes nothing or names a principal it can't", async () => {
+    const { id } = await create('--user', 'u_sec', '--can', 'security/=read')
     const refused = async (...args: string[]) => {
       const { code, stderr } = await vb(['grants', 'update', ...args])
       return [code, stderr.split('\n')[0]]
     }
-    expect(await refused(id)).toEqual([2, `error: grants update ${id} changes nothing: add or remove a principal (--add-user, --remove-project, …), or give --can.`])
+    expect(await refused(id)).toEqual([2, `error: grants update ${id} changes nothing: add or remove a principal (--add-user, --remove-github, …), or give --can.`])
     expect(await refused(id, '--user', 'u_ada')).toEqual([2, 'error: grants update adds and removes principals: --add-user or --remove-user, not --user.'])
-    expect(await refused(id, '--remove-project', 'prj_sec')).toEqual([2, `error: Can't update grant ${id}.`])
+    expect(await refused(id, '--remove-user', 'not a user')).toEqual([2, `error: Can't update grant ${id}.`])
     expect(await refused('g999', '--can', 'dev/=read')).toEqual([1, "error: Couldn't find grant g999."])
     expect((await vb(['grants', '--json'])).stdout).toContain('"security/":["read"]')
   }, 30_000)
@@ -144,27 +123,27 @@ describe('cli grants', () => {
       const { code, stderr } = await vb(['grants', 'create', ...args])
       return [code, stderr.split('\n')[0]]
     }
-    expect(await refused('--environment', 'production', '--project', 'prj_web', '--can', 'dev/=read')).toEqual([2, "error: --environment goes after the --project or --all-projects it's for."])
-    expect(await refused('--github', 'acme/web', '--environment', 'production', '--can', 'dev/=read')).toEqual([2, 'error: --environment is for --project or --all-projects, not --github acme/web.'])
-    expect(await refused('--project', 'prj_web', '--github', 'acme/web', '--claim', 'a=b', '--can', 'dev/=read')).toEqual([2, 'error: --claim is for --oidc, not --github acme/web.'])
+    expect(await refused('--workflow', 'ci.yml', '--github', 'acme/web', '--can', 'dev/=read')).toEqual([2, "error: --workflow goes after the --github it's for."])
+    expect(await refused('--user', 'u_ada', '--workflow', 'ci.yml', '--can', 'dev/=read')).toEqual([2, 'error: --workflow is for --github, not --user u_ada.'])
+    expect(await refused('--user', 'u_ada', '--github', 'acme/web', '--claim', 'a=b', '--can', 'dev/=read')).toEqual([2, 'error: --claim is for --oidc, not --github acme/web.'])
     expect(await refused('--github', 'acme/web', '--workflow', 'a.yml', '--workflow', 'b.yml', '--can', 'ci/=post')).toEqual([2, 'error: --github acme/web takes one --workflow: name the repository again for another.'])
     expect(await refused('--github', '12ab', '--can', 'ci/=post')).toEqual([2, "error: --github takes owner/repo or the repository's ID, like acme/web or 700001: got 12ab."])
     expect(await refused('--github', 'web', '--can', 'ci/=post')).toEqual([2, "error: --github takes owner/repo or the repository's ID, like acme/web or 700001: got web."])
     expect(await refused('--user', 'u_ada')).toEqual([2, "error: A grant says what it lets them do: --can pattern=permissions, like --can 'ci/=read,post'."])
-    expect(await refused('--can', 'dev/=read')).toEqual([2, 'error: A grant names whom it lets in: --user, --project, --github, --oidc, --all-users, --all-projects, or --everyone.'])
+    expect(await refused('--can', 'dev/=read')).toEqual([2, 'error: A grant names whom it lets in: --user, --github, --oidc, --all-users, or --everyone.'])
     expect(await refused('--add-user', 'u_ada', '--can', 'dev/=read')).toEqual([2, 'error: --add-user is for grants update: grants create names principals as --user.'])
     expect(await refused('--user', 'u_ada', '--can', 'dev/=read,none')).toEqual([2, 'error: --can: none is no permissions, so it goes alone: dev/=none.'])
     expect(await refused('--user', 'u_ada', '--can', 'dev/=all,read')).toEqual([2, 'error: --can: all is every permission, so it goes alone: dev/=all.'])
     expect(await refused('--user', 'u_ada', '--can', 'dev/=write')).toEqual([2, "error: --can: write isn't a permission. Permissions are read, post, react, label, sync, manage, all, or none."])
     expect(await refused('--user', 'u_ada', '--can', 'dev/=read', '--can', 'dev/=post')).toEqual([2, 'error: --can names dev/ twice: say it once, with every permission it gives.'])
-    expect((await vb(['grants'])).stdout.trim().split('\n')).toHaveLength(3)
+    expect((await vb(['grants'])).stdout.trim().split('\n')).toHaveLength(1)
   }, 30_000)
 
   it('makes the grants a --file holds in one write, from a path or from stdin, or none of them', async () => {
     const grants = [
       { principals: [{ kind: 'everyone' }], can: { 'security/': 'none' } },
       { principals: [{ kind: 'user', userId: 'u_alice' }, { kind: 'user', userId: 'u_bob' }], can: { 'security/': 'all', 'dev/': ['read'] } },
-      { principals: [{ kind: 'project', project: 'prj_sec', environments: ['preview'] }], can: { 'security/': ['read'] } },
+      { principals: [{ kind: 'github', repository: 'acme/sec' }], can: { 'security/': ['read'] } },
     ]
     const path = join(await mkdtemp(join(tmpdir(), 'board-grants-')), 'grants.json')
     await writeFile(path, JSON.stringify(grants))
@@ -176,7 +155,7 @@ describe('cli grants', () => {
     expect(rows).toEqual([
       `created g${first}  --everyone  security/=none`,
       `created g${first + 1}  --user u_alice --user u_bob  dev/=read security/=all`,
-      `created g${first + 2}  --project prj_sec --environment preview  security/=read`,
+      `created g${first + 2}  --github acme/sec  security/=read`,
     ])
     const two = JSON.stringify([{ principals: [{ kind: 'user', userId: 'u_carol' }], can: { 'dev/': ['read'] } }, { principals: [{ kind: 'user', userId: 'u_dan' }], can: { 'dev/': ['post'] } }])
     const json = JSON.parse((await vb(['grants', 'create', '--file', '-', '--json'], {}, two)).stdout)
@@ -196,7 +175,7 @@ describe('cli grants', () => {
     expect(await refused(JSON.stringify(Array.from({ length: 17 }, () => grants[2])), '--file', '-')).toEqual([2, 'error: stdin holds 17 grants, and one write makes 16 at most.'])
     expect(await refused('', '--file', join(tmpdir(), 'no-such-grants.json'))).toEqual([2, `error: Can't read ${join(tmpdir(), 'no-such-grants.json')}. There's no such file.`])
     expect(await refused(two, '--file', '-', '--user', 'u_gail')).toEqual([2, 'error: --file holds the grants: each one in it names its own principals and can, so it goes without theirs.'])
-    expect((await vb(['grants'])).stdout.trim().split('\n')).toHaveLength(9)
+    expect((await vb(['grants'])).stdout.trim().split('\n')).toHaveLength(7)
   }, 30_000)
 
   it("refuses a grant change its caller couldn't take back, with the command that keeps them in and the one that goes ahead", async () => {
@@ -221,8 +200,8 @@ describe('cli grants', () => {
       ].join('\n'),
     ])
     expect(JSON.parse((await vb([...lock, '--json'], run)).stderr)).toMatchObject({ status: 'error', reason: 'grant_lockout', data: { error: { code: 'grant_lockout', status: 409 } } })
-    // A person is named as a person, on the board the run named, and once that grant is made, the lock is no lockout.
-    const ada = { BOARD_TOKEN: await personToken('u_ada', url) }
+    // A person who isn't the board's owner is named as a person, on the board the run named, and once that grant is made, the lock is no lockout.
+    const ada = { BOARD_TOKEN: await memberToken('u_ada') }
     const asked = await vb(['grants', 'create', '--everyone', '--can', 'attic/=none', '--url', url], ada)
     expect(asked.stderr.split('\n')[4]).toBe(`    board grants create --user u_ada --can attic/=all --url ${url}`)
     expect((await vb(['grants', 'create', '--user', 'u_ada', '--can', 'attic/=all'], ada)).code).toBe(0)
@@ -238,7 +217,7 @@ describe('cli grants', () => {
     ])
     await startOver()
     await create('--github', 'acme/web', '--can', '*=all')
-    expect((await vb(['grants'])).stdout.trim().split('\n')).toHaveLength(4)
+    expect((await vb(['grants'])).stdout.trim().split('\n')).toHaveLength(2)
     // With the grant that keeps the run in, in the same command, it's made, and the run's to change.
     const both = JSON.stringify([
       { principals: [{ kind: 'everyone' }], can: { 'factory/': ['read'], 'factory/memory/': 'none' } },
@@ -281,11 +260,8 @@ describe('cli grants', () => {
     expect(await explain('--user', 'u_bob', 'security/incidents')).toBe(`security/ wins over *. Closest grant for u_bob: ${people.id} (--user): all.\n`)
     expect(await explain('--user', 'u_dan', 'security/incidents')).toBe(`security/ wins over *. Closest grant for u_dan: ${closed.id} (--everyone): none.\n`)
     expect(await explain('--user', 'u_dan', 'dev')).toBe('* wins. Closest grant for u_dan: g1 (--all-users): all.\n')
-    expect(await explain('--project', 'prj_web', '--environment', 'preview', 'dev')).toBe('* wins. Closest grant for prj_web in preview: g2 (--all-projects): read,post,react,label,sync.\n')
     expect(await explain('--github', 'acme/other', 'dev')).toBe('Nothing lets acme/other into dev.\n')
-    // A local board has no apps.
-    expect(await explain('--app', 'cl_ship', 'dev')).toBe('Nothing lets cl_ship into dev.\n')
-    // Even a team owner reads a closed channel only by a grant.
+    // Even the board's owner reads a closed channel only by a grant.
     expect(await explain('security/incidents')).toBe(`security/ wins over *. Closest grant for you: ${closed.id} (--everyone): none.\n`)
     expect(JSON.parse(await explain('--user', 'u_bob', 'security', '--json'))).toEqual({
       explanation: { channel: 'security', pattern: 'security/', over: ['*'], level: 'principal', grants: [expect.objectContaining({ id: people.id })], capped: null, can: ['read', 'post', 'react', 'label', 'sync', 'manage'] },
@@ -299,8 +275,7 @@ describe('cli grants', () => {
       return [code, stderr.split('\n')[0]]
     }
     expect(await refused('--user', 'u_a', '--user', 'u_b', 'dev')).toEqual([2, 'error: explain asks about one principal at a time.'])
-    expect(await refused('--all-users', 'dev')).toEqual([2, 'error: explain asks about someone: --user, --project, --github, --oidc, or --app, not --all-users.'])
-    expect(await refused('--project', 'prj_web', '--environment', 'production,preview', 'dev')).toEqual([2, 'error: explain asks about one environment at a time: --environment production.'])
+    expect(await refused('--all-users', 'dev')).toEqual([2, 'error: explain asks about someone: --user, --github, or --oidc, not --all-users.'])
     expect(await refused('--user', 'u_a')).toEqual([2, 'error: Missing the channel to explain, such as security/incidents.'])
   }, 30_000)
 
@@ -323,7 +298,7 @@ describe('cli grants', () => {
 })
 
 describe('grant principal flags', () => {
-  it("takes a repository by its ID, as one no project of the team links is named", () => {
+  it('takes a repository by its ID, or by owner/repo', () => {
     const tokens = [{ name: 'github', value: '700001' }, { name: 'git-branch', value: 'main' }, { name: 'github', value: 'acme/web' }]
     expect(principalsIn(tokens, [''])).toEqual([
       { prefix: '', principal: { kind: 'github', repository: '700001', branch: 'main' } },

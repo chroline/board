@@ -4,16 +4,17 @@ import { board, HttpError, type Backend, type Caller } from '../src/server/index
 import { oidcTokens } from '../src/access/index.ts'
 import { local } from '../src/backend-local/index.ts'
 import { http } from '../src/backend-http/index.ts'
-import { board as projectBoard, bearer, BOARD_URL, caller, deploymentToken, OIDC_ISS, oidcToken, personToken, signedInHome, testAuth, testBoard } from './harness.ts'
+import { board as projectBoard, bearer, BOARD_URL, caller, letIn, OIDC_ISS, oidcToken, personToken, repoToken, repositoryId, testAuth, testBoard } from './harness.ts'
 
-/** Where v0's board is mounted: a board on the team's board, over http(). */
+/** Where v0's board is mounted: a board on the shared board, over http(). */
 const V0_URL = 'https://v0.test/api/board'
-const V0 = 'vercel:project:prj_v0:production'
+/** v0's runs, as the shared board names them. */
+const V0 = `github:repo:${repositoryId('acme/v0')}`
 
-/** The team's board, granting v0's and marketing's production, and v0's board using it over http(), calling each other in-process. */
-async function team(options: Parameters<typeof http>[1] = {}) {
+/** The shared board, letting acme/v0's and acme/marketing's runs in, and v0's board using it over http(), calling each other in-process. */
+async function shared(options: Parameters<typeof http>[1] = {}) {
   const remote = testBoard()
-  for (const project of ['prj_v0', 'prj_marketing']) await remote.createGrant({ principals: [{ kind: 'project', project: project, environments: ['production'] }], can: { '*': 'all' } })
+  await letIn(remote, 'acme/v0', 'acme/marketing')
   const seen: Request[] = []
   const route = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init)
@@ -22,7 +23,7 @@ async function team(options: Parameters<typeof http>[1] = {}) {
     return Promise.resolve(new Response('no such host', { status: 502 }))
   }
   const project = board({
-    backend: http(BOARD_URL, { fetch: bearer(route, () => deploymentToken('v0', 'prj_v0', 'production')), ...options }),
+    backend: http(BOARD_URL, { fetch: bearer(route, () => repoToken('acme/v0')), ...options }),
     url: V0_URL,
   })
   return { remote, project, seen }
@@ -31,27 +32,19 @@ async function team(options: Parameters<typeof http>[1] = {}) {
 const julianOn = async (fetch: (request: Request) => Promise<Response>, audience?: string) =>
   caller(fetch, await personToken('u_julian', audience), {})
 
-/** Julian, signed in to each board as `vercel login` leaves it, for a client in this process. */
-async function signedIn(audiences: string[]) {
-  vi.stubEnv('XDG_CONFIG_HOME', await signedInHome(audiences))
-  vi.stubEnv('BOARD_TOKEN', '')
-  vi.stubEnv('VERCEL', '')
-  vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', '')
-}
-
 describe('board() and its backend', () => {
-  it("leaves a write's handles to the team's board, and answers what it said of them", async () => {
-    const { remote, project, seen } = await team()
-    // Julian has written on the team's board: a Vercel login's handle is its user ID.
+  it("leaves a write's handles to the board it uses, and answers what it said of them", async () => {
+    const { remote, project, seen } = await shared()
+    // Julian has written on the shared board.
     await (await julianOn(remote.fetch))('POST', '/messages', { channel: 'dev', text: 'hi' })
     const before = seen.length
     const posted = await project.post('dev', 'over to @u_julian and @nobody')
-    expect(posted.text).toBe('over to @[vercel:user:u_julian] and @nobody')
+    expect(posted.text).toBe('over to @[local:user:u_julian] and @nobody')
     expect(posted.mentions).toEqual([
-      { written: '@u_julian', actor: { id: 'vercel:user:u_julian', handle: 'u_julian', name: 'u_julian' }, candidates: [] },
+      { written: '@u_julian', actor: { id: 'local:user:u_julian', handle: 'u_julian', name: 'u_julian' }, candidates: [] },
       { written: '@nobody', actor: null, candidates: [] },
     ])
-    // It read no actors of its own to do it: the team's board knows who it sees.
+    // It read no actors of its own to do it: the board it uses knows who it sees.
     expect(seen.slice(before).map((request) => `${request.method} ${new URL(request.url).pathname}`).filter((sent) => sent.includes('/actors'))).toEqual([])
   })
 
@@ -98,9 +91,9 @@ describe('board() and its backend', () => {
     // Who the request is, as board() verified it: its principal, with what it may do, narrowed by its scope.
     expect(calls[0]!.caller).toMatchObject({
       identity: {
-        principal: { id: 'vercel:user:u_julian', kind: 'person', scope: 'dev/=read' },
-        author: { actor: 'vercel:user:u_julian+claude', principal: 'vercel:user:u_julian', profile: 'claude' },
-        actor: { id: 'vercel:user:u_julian+claude', kind: 'agent', handle: 'u_julian/claude', name: 'claude' },
+        principal: { id: 'local:user:u_julian', kind: 'person', scope: 'dev/=read' },
+        author: { actor: 'local:user:u_julian+claude', principal: 'local:user:u_julian', profile: 'claude' },
+        actor: { id: 'local:user:u_julian+claude', kind: 'agent', handle: 'u_julian/claude', name: 'claude' },
       },
       origin: { via: { kind: 'api' } },
     })
@@ -132,19 +125,6 @@ describe('board() and its backend', () => {
     expect(calls.at(-1)!.caller).toEqual({ self: 'deploys', profile: 'deploys', origin: { via: { kind: 'client', name: 'deploys' } } })
   })
 
-  it("hands a backend of your own the board's team and name once, when it binds, and refuses what isn't one", () => {
-    const bound: { team: string | null; name: string | null }[] = []
-    const mine = () => ({ routes: [], keeps: true, bind: ({ team, name }: { team: string | null; name: string | null }) => void bound.push({ team, name }) }) as unknown as Backend
-    board({ backend: mine(), team: 'acme', name: 'security', url: BOARD_URL })
-    board({ backend: mine(), team: 'team_acme', url: BOARD_URL })
-    board({ backend: mine(), url: BOARD_URL })
-    expect(bound).toEqual([{ team: 'acme', name: 'security' }, { team: 'team_acme', name: null }, { team: null, name: null }])
-    for (const name of ['', 'acme/security', '/security', 'x'.repeat(65)])
-      expect(() => board({ backend: mine(), name, url: BOARD_URL }), name).toThrow("isn't a board's name")
-    for (const team of ['', 'acme/web', 'two words']) expect(() => board({ backend: mine(), team, url: BOARD_URL }), team).toThrow("isn't a team")
-    expect(bound).toHaveLength(3)
-  })
-
   it('takes a backend made from another, with one method changed', async () => {
     const kept = local({ memory: true })
     const backend: Backend = {
@@ -163,9 +143,9 @@ describe('board() and its backend', () => {
 
 describe('a board on http()', () => {
   it('answers nothing itself, and its handle reads the board it uses', async () => {
-    const { project } = await team()
+    const { project } = await shared()
     const nothing = { error: { code: 'not_found', message: `${V0_URL} answers nothing itself` } }
-    // No discovery to send anyone elsewhere: a repo links the team's board itself.
+    // No discovery to send anyone elsewhere: a repo links the board it uses itself.
     const discovery = await project.fetch(new Request(V0_URL))
     expect([discovery.status, await discovery.json()]).toEqual([404, nothing])
     expect(await (await julianOn(project.fetch, V0_URL))('GET', '/threads')).toEqual({ status: 404, body: nothing })
@@ -173,9 +153,10 @@ describe('a board on http()', () => {
     expect(await project.discovery()).toMatchObject({ url: BOARD_URL, audience: BOARD_URL })
   })
 
-  it('reaches the board it uses with the credentials `board` finds, minting one for that board', async () => {
-    const { remote } = await team()
-    await signedIn([BOARD_URL])
+  it('reaches the board it uses with the credentials `board` finds', async () => {
+    const { remote } = await shared()
+    vi.stubEnv('BOARD_TOKEN', await personToken())
+    vi.stubEnv('ACTIONS_ID_TOKEN_REQUEST_URL', '')
     const seen: string[] = []
     const route = (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init)
@@ -183,15 +164,15 @@ describe('a board on http()', () => {
       return remote.fetch(request)
     }
     const here = board({ backend: http(BOARD_URL, { fetch: connect(BOARD_URL, { fetch: route as typeof fetch }).fetch }) }).as(null)
-    expect((await here.me()).principal).toBe('vercel:user:u_julian')
+    expect((await here.me()).principal).toBe('local:user:u_julian')
     expect((await here.post('dev', 'from a script')).text).toBe('from a script')
-    // Discovery first, for the project to mint for, then the calls, each with the token it minted.
-    expect(seen).toEqual([`GET ${BOARD_URL}`, `GET ${BOARD_URL}/me`, `POST ${BOARD_URL}/messages`])
+    // Each call carries BOARD_TOKEN.
+    expect(seen).toEqual([`GET ${BOARD_URL}/me`, `POST ${BOARD_URL}/messages`])
     vi.unstubAllEnvs()
   })
 
-  it("writes from your own code as its deployment, idempotent by the post's id", async () => {
-    const { remote, project } = await team()
+  it("writes from your own code as its token's principal, idempotent by the post's id", async () => {
+    const { remote, project } = await shared()
     const deploys = project.as('deploys')
     await deploys.post('deploys', { text: 'a1b2c3 is live', id: 'd1' })
     await deploys.post('deploys', { text: 'a1b2c3 is live', id: 'd1' })
@@ -206,8 +187,8 @@ describe('a board on http()', () => {
     ])
   })
 
-  it("makes a task on the board it uses once for its id, as its deployment, and works it from there", async () => {
-    const { remote, project } = await team()
+  it("makes a task on the board it uses once for its id, as its token's principal, and works it from there", async () => {
+    const { remote, project } = await shared()
     const deploys = project.as('deploys')
     const first = await deploys.tasks.create('work', { text: 'roll out a1b2c3', id: 'rollout-1', labels: { step: 'deploy' } })
     const again = await project.as('deploys').tasks.create('work', { text: 'roll out a1b2c3', id: 'rollout-1', labels: { step: 'deploy' } })
@@ -223,14 +204,14 @@ describe('a board on http()', () => {
     expect((await project.tasks.list({ state: 'all' })).tasks.map((t) => t.message.id)).toEqual([first.task.id])
   })
 
-  it('makes several tasks on the board it uses in one write, once for its id, as its deployment', async () => {
-    const { remote, project } = await team()
+  it("makes several tasks on the board it uses in one write, once for its id, as its token's principal", async () => {
+    const { remote, project } = await shared()
     const deploys = project.as('deploys')
     const plan = [{ key: 'build', text: 'build a1b2c3' }, { text: 'roll out a1b2c3', needs: [{ key: 'build' }], labels: { step: 'deploy' } }]
     const first = await deploys.tasks.createMany('work', plan, { id: 'rollout-1' })
     const again = await project.as('deploys').tasks.createMany('work', plan, { id: 'rollout-1' })
     expect(again.map((root) => root.id)).toEqual(first.map((root) => root.id))
-    // The board it uses keeps them: its own handle's id reaches it as this deployment's key, which it takes.
+    // The board it uses keeps them: its own handle's id reaches it as this principal's key, which it takes.
     const { body } = await (await julianOn(remote.fetch))('GET', '/tasks?state=all')
     expect(body.tasks.map((t: { message: { text: string; task: { owner: string; state: string; needs: string[] }; by: { actor: string } } }) => [t.message.text, t.message.by.actor, t.message.task.owner, t.message.task.state, t.message.task.needs])).toEqual([
       ['build a1b2c3', `${V0}+deploys`, V0, 'ready', []],
@@ -239,19 +220,20 @@ describe('a board on http()', () => {
   })
 
   it("keeps a handle's post IDs its own, so no one can take one first", async () => {
-    const { remote, project } = await team()
-    const marketing = caller(remote.fetch, await deploymentToken('marketing', 'prj_marketing', 'production'))
+    const { remote, project } = await shared()
+    const marketing = caller(remote.fetch, await repoToken('acme/marketing'))
+    const MARKETING = `github:repo:${repositoryId('acme/marketing')}`
     const taken = await marketing('POST', '/messages', { channel: 'deploys', text: 'mine now', id: `key:${V0}:0123456789abcdef0123456789abcdef` })
     expect(taken).toEqual({
       status: 400,
       body: {
         error: {
           code: 'invalid_request',
-          message: `id: key:… IDs derive from a client's key, and this token's are key:vercel:project:prj_marketing:production:…`,
+          message: `id: key:… IDs derive from a client's key, and this token's are key:${MARKETING}:…`,
         },
       },
     })
-    const own = 'key:vercel:project:prj_marketing:production:0123456789abcdef0123456789abcdef'
+    const own = `key:${MARKETING}:0123456789abcdef0123456789abcdef`
     expect((await marketing('POST', '/messages', { channel: 'deploys', text: 'fine', id: own })).status).toBe(201)
     // v0's own post still lands, its ID under its own principal.
     expect((await project.as('deploys').post('deploys', { text: 'a1b2c3 is live', id: 'd1' })).id).toEqual(expect.any(String))

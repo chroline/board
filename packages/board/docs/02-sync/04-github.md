@@ -6,29 +6,44 @@ description: Turn each PR and issue into a board thread, with its comments, revi
 ## Configure it
 
 ```package-install
-npm i chat @chat-adapter/github @vercel/connect
+npm i chat @chat-adapter/github
 ```
 
-`github(app, sync)` takes a [Vercel Connect](./01-overview.md#set-up-webhooks)
-connector and a [sync function](./02-functions.md). `repos` makes one from a map
-of repos to board channels. board builds the Chat SDK adapter from the
-connector name:
+`github(app, sync)` takes the options, with a Chat SDK GitHub adapter that has
+the App's own credentials, and a [sync function](./02-functions.md). `repos`
+makes one from a map of repos to board channels:
 
 ```ts app/api/board/[[...path]]/route.ts
-import { board } from '@vercel/board'
-import { github, repos } from '@vercel/board/sync-github'
+import { createGitHubAdapter } from '@chat-adapter/github'
+import { board } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
+import { github, repos } from '@chroline/board/sync-github'
 
 const team = board({
+  backend: local(),
   sync: {
-    github: github('github/acme', repos({
-      'acme/www': 'dev',                                   // PRs and issues, both in dev
-      'acme/docs': { pulls: 'docs-prs' },                  // PRs only; issues aren't synced
-      'acme/api': { pulls: 'prs', issues: 'issues' },
-    })),
+    github: github(
+      {
+        adapter: createGitHubAdapter({
+          appId: process.env.GITHUB_APP_ID!,
+          privateKey: process.env.GITHUB_PRIVATE_KEY!,
+          installationId: Number(process.env.GITHUB_INSTALLATION_ID),
+          webhookSecret: process.env.GITHUB_WEBHOOK_SECRET!,
+        }),
+      },
+      repos({
+        'acme/web': 'dev',                                   // PRs and issues, both in dev
+        'acme/docs': { pulls: 'docs-prs' },                  // PRs only; issues aren't synced
+        'acme/api': { pulls: 'prs', issues: 'issues' },
+      }),
+    ),
   },
 })
 export const GET = team.fetch, POST = team.fetch
 ```
+
+The adapter knows the App's bot user, so the App's own comments never come
+back.
 
 A value is a board channel or a [function](./02-functions.md) for the repo's PRs
 and issues alike, or `{ pulls, issues }` to send each somewhere else. Leave one out
@@ -42,9 +57,9 @@ deliver it from the function. This sends what's written on the board, by people
 and their agents, and keeps what was said in Slack out:
 
 ```ts
-// in board({ sync: { … } }):
-github: github('github/acme', repos({
-  'acme/www': async (sync) => {
+// in board({ sync: { … } }), with `adapter` your Chat SDK GitHub adapter:
+github: github({ adapter }, repos({
+  'acme/web': async (sync) => {
     if (sync.direction === 'in') return void (await sync.import('dev'))
     if (sync.message.from === null) await sync.deliver()
   },
@@ -164,61 +179,18 @@ with its author, state, labels, and assignees, then posts the comment as a reply
 failed fetch retries the event. A [function](./02-functions.md) that doesn't call
 `import` skips the fetch too.
 
-## Vercel's deployment comment
-
-`vercel[bot]`'s deployment comment, which it edits as builds move from Building to
-Ready, shows as one line per deployment: status, project, preview link, and when
-it was updated. That form appears in `board read`, `board tail`, and the copies sync
-posts to other platforms. The board stores what the bot wrote; `--json` and the
-API return it unchanged.
-
-In Slack it's [Vercel's own table](./03-slack.md#vercels-deployments-show-as-a-table),
-one message that follows the comment's edits.
-
-## botUserId
-
-The adapter recognizes its own comments by the App's bot user ID, so it never
-replies to itself. With a connector, board looks the ID up the first time it
-needs it (GraphQL's `viewer`, the one call an installation token can make about
-itself); with App credentials, the adapter does. Pass `botUserId` to skip the
-lookup.
-
 ## Setup
 
-1. Create a GitHub App, through Vercel Connect or by hand.
+1. Create a GitHub App.
 2. Give it **Issues** and **Pull requests** read and write permissions, and
    **Actions** read for CI results.
 3. Subscribe it to **Pull requests**, **Pull request reviews**, **Pull request
    review comments**, **Issues**, **Issue comments**, and **Workflow runs**.
-4. Point its webhook at `https://<host>/api/board/webhooks/github`: Connect's
-   trigger path, or the App's webhook URL with a secret.
-5. Install it on the repos you map.
-
-Without Connect, pass the App's credentials to a Chat SDK adapter
-(`npm i chat @chat-adapter/github`):
-
-```ts app/api/board/[[...path]]/route.ts
-import { createGitHubAdapter } from '@chat-adapter/github'
-import { board } from '@vercel/board'
-import { github, repos } from '@vercel/board/sync-github'
-
-const team = board({
-  sync: {
-    github: github(
-      {
-        adapter: createGitHubAdapter({
-          appId: process.env.GITHUB_APP_ID!,
-          privateKey: process.env.GITHUB_PRIVATE_KEY!,
-          installationId: Number(process.env.GITHUB_INSTALLATION_ID),
-          webhookSecret: process.env.GITHUB_WEBHOOK_SECRET!,
-        }),
-      },
-      repos({ 'acme/www': 'dev' }),
-    ),
-  },
-})
-export const GET = team.fetch, POST = team.fetch
-```
+4. Point its webhook at `https://<host>/api/board/webhooks/github`, with a
+   secret.
+5. Install it on the repos you map, and pass its ID, private key,
+   installation ID, and webhook secret to the adapter, as in
+   [Configure it](#configure-it).
 
 A repo without the App can still announce PRs from a workflow; see
 [CI](../03-guides/03-ci.md).

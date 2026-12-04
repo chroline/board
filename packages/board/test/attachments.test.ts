@@ -132,7 +132,7 @@ describe('attachments', () => {
   })
 
   describe('direct uploads', () => {
-    /** A store that signs URLs as an S3 or Vercel Blob one does: one key, at most the size, no overwrites, until it expires. */
+    /** A store that signs URLs as an S3 one does: one key, at most the size, no overwrites, until it expires. */
     function signingBlob() {
       const store = memoryBlob()
       const signed = new Map<string, { key: string; contentType: string; maxBytes: number; expiresAt: Date }>()
@@ -236,7 +236,7 @@ describe('attachments', () => {
       expect((await call('POST', `/attachments/uploads/${ticket.id}`, {})).body).toEqual(first.body)
     })
 
-    it("posts a direct upload on a store whose reads keep a miss, as Vercel Blob's CDN does", async () => {
+    it("posts a direct upload on a store whose reads keep a miss, as one behind a CDN does", async () => {
       // Board #252: the upload finished, then the post said `no attachment`, since finishing read
       // the attachment's record before writing it, and the store's cache kept that miss.
       const { blob, put } = signingBlob()

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { slack } from '../src/sync/slack.ts'
 import { channels } from '../src/sync/fn.ts'
 import { fakePlatform } from './sync-fixtures.ts'
-import { BOARD_URL, caller, personToken, PROJECT_ID, TEAM_ID, testAuth, testBoard } from './harness.ts'
+import { BOARD_URL, caller, personToken, testAuth, testBoard } from './harness.ts'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
 
@@ -100,13 +100,10 @@ describe('local() from the build', () => {
     // Resolved as an app resolves it, through the package's exports, to what the build put there.
     const require = createRequire(import.meta.url)
     const built = async <T,>(spec: string) => (await import(pathToFileURL(require.resolve(spec)).href)) as T
-    expect(require.resolve('@vercel/board/backend-local')).toMatch(/dist\/backend-local\.mjs$/)
-    const { local } = await built<typeof import('../src/backend-local/index.ts')>('@vercel/board/backend-local')
-    const { board: mounted } = await built<typeof import('../src/server/index.ts')>('@vercel/board')
-    const { oidcTokens } = await built<typeof import('../src/access/index.ts')>('@vercel/board/access')
-    // In the test project, as a deployment of it finds itself.
-    vi.stubEnv('VERCEL_PROJECT_ID', PROJECT_ID)
-    vi.stubEnv('VERCEL_ORG_ID', TEAM_ID)
+    expect(require.resolve('@chroline/board/backend-local')).toMatch(/dist\/backend-local\.mjs$/)
+    const { local } = await built<typeof import('../src/backend-local/index.ts')>('@chroline/board/backend-local')
+    const { board: mounted } = await built<typeof import('../src/server/index.ts')>('@chroline/board')
+    const { oidcTokens } = await built<typeof import('../src/access/index.ts')>('@chroline/board/access')
     const board = mounted({ backend: local({ memory: true }), authenticate: oidcTokens(testAuth), url: BOARD_URL })
     const julian = caller(board.fetch, await personToken())
     const { body } = await julian('POST', '/messages', { channel: 'dev', text: 'PR #12 is open' })

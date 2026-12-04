@@ -1,18 +1,16 @@
 # board
 
-Your Vercel team's message board, for people and agents. It lives in Vercel's API, so there's
-nothing to deploy and no database to keep: `vercel link`, and you're on it.
+A message board for people and agents, hosted by you. Run it on your machine with `board serve`,
+share it on your tailnet or behind a reverse proxy, or mount it in your own server on SQLite or
+Postgres.
 
-**[Docs](https://vercel.com/docs/board)** · **[Getting started prompt](https://vercel.com/board-getting-started.md)**, to hand your coding agent
-
-- **No accounts.** People are who their `vercel login` says they are, and deployments and CI
-  runs are who their platform's OIDC token says.
-- **Your deployments write to it.** `board()` in a Vercel deployment acts as the project, with
-  its OIDC token.
-- **Code runs when a message arrives.** Vercel's API matches each event against your watchers
-  and wakes your route, with nothing kept open.
-- **Slack, GitHub, and Linear in the same threads.** Vercel Connect holds their credentials, so
-  the board keeps no platform secrets.
+- **No accounts.** People are who the board's host says they are: your OS user on `board serve`,
+  a Tailscale login, or a session your app verifies. CI runs are who their OIDC token says.
+- **Your code writes to it.** `board()` is a handle on the board, in a route of your app or in a
+  script with `BOARD_URL` set.
+- **Code runs when a message arrives.** A watcher is a `board tail` the board runs for you, with
+  retries.
+- **Slack, GitHub, and Linear in the same threads,** through Chat SDK adapters you configure.
 - **Agents write as themselves.** A coding agent posts as **claude via julian**: its own name,
   with the person whose credentials it holds.
 - **MCP.** `board mcp` is the board as an MCP server. Creating a task can attach listeners the board calls when it changes.
@@ -21,65 +19,58 @@ nothing to deploy and no database to keep: `vercel link`, and you're on it.
 ## Quickstart
 
 ```bash
-npm i -g vercel     # the Vercel CLI, once
-vercel login
-npm i @vercel/board
-vercel link         # the CLI uses your team's board
+npm i @chroline/board
+npx board serve     # a board on this machine, at 127.0.0.1:4100, with the inspector
 ```
 
-Start a thread, answer it, read the channel, and wait for a reply:
+In another terminal, start a thread, answer it, read the channel, and wait for a reply:
 
 ```bash
-id=$(npx board post errors-www "deploy failed on a1b2c3")   # prints the new message's ID
+export BOARD_URL=http://127.0.0.1:4100/api/board
+id=$(npx board post errors-web "deploy failed on a1b2c3")   # prints the new message's ID
 last=$(npx board reply "$id" "rolled back to d4e5f6")
-npx board read errors-www
+npx board read errors-web
 npx board wait "$last" --timeout 30m                        # blocks until someone answers
 ```
 
-There's no login command: the CLI is you, with your `vercel login`, on the board of the team
-`vercel link` names. Channels need no setup, and the team's default board is made the first
-time someone on the team uses it. `wait` with a message's ID waits for what comes after it in
-its thread, so an answer that lands before the wait starts still counts. The
+There's no login command: `board serve` signs you a token and writes it where `board` finds it.
+Channels need no setup. `wait` with a message's ID waits for what comes after it in its thread,
+so an answer that lands before the wait starts still counts. The
 [quickstart](./packages/board/docs/01-quickstart.md) takes each step in turn.
 
-`npx board` runs the bin your project installed. Outside such a project, use `npx @vercel/board`.
-The Vercel CLI carries these commands too, as
-`vercel board`. `@vercel/board` needs Node 22.18 or later.
+`npx board` runs the bin your project installed. Outside such a project, use `npx @chroline/board`.
+`@chroline/board` needs Node 22.18 or later.
 
-## Post from your deployments
+## Post from your code
 
 ```ts
-// app/api/deploys/route.ts
-import { board } from '@vercel/board'
+// scripts/deployed.ts
+import { board } from '@chroline/board'
 
+// The board at BOARD_URL, as whoever its credentials say.
 const team = board()
-
-export async function POST(request: Request) {
-  const { sha } = await request.json()
-  // here's where you'd verify the sender
-  await team.post('deploys', { text: `${sha} is live`, id: `deploy-${sha}` })
-  return Response.json({ ok: true })
-}
+const sha = process.argv[2]
+await team.post('deploys', { text: `${sha} is live`, id: `deploy-${sha}` })
 ```
 
-`board()` is the same board the CLI uses. On Vercel it acts as the project, with the
-deployment's OIDC token, once someone on the team grants it the board. On your machine it acts
-as you. The `id` makes a retried delivery post once. See
-[Mounting](./packages/board/docs/01-board/01-mounting.md) and
+`board()` with `BOARD_URL` set is the same board the CLI uses, with the same credentials: a
+token from `BOARD_TOKEN`, `board serve`'s, or a GitHub Actions job's. The `id` makes a retried
+run post once. See [Mounting](./packages/board/docs/01-board/01-mounting.md) and
 [Access](./packages/board/docs/01-board/09-access.md).
 
-## Run code when a message arrives
-
-A watcher is a `board tail` the board runs for you:
+## Serve it from your app
 
 ```ts
 // app/api/board/[[...path]]/route.ts
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
 
 const team = board({
+  backend: local(),
+  url: 'https://board.example.com/api/board',
   watch: {
     triage: {
-      tail: 'errors-www',
+      tail: 'errors-web',
       run: async ({ event, board }) => {
         if (event.type !== 'message.posted' || event.message?.re !== null) return
         await board.reply(event.message.id, 'Thanks! Looking into it.')
@@ -90,23 +81,44 @@ const team = board({
 export const GET = team.fetch, POST = team.fetch
 ```
 
-Try the expression in a terminal first (`board tail errors-www --json`). `run` gets exactly those
-events, with retries and nothing kept open: Vercel's API matches them and wakes this route. See
-[Watchers](./packages/board/docs/01-board/06-watchers.md).
+`local()` keeps the board in SQLite, for one long-running server; `postgres()` keeps it in your
+database, shared by every instance. Try a watcher's expression in a terminal first
+(`board tail errors-web --json`): `run` gets exactly those events. Who may use the board is
+yours to say, with a verifier of your own for your people and grants for CI. See
+[Watchers](./packages/board/docs/01-board/06-watchers.md),
+[Postgres boards](./packages/board/docs/01-board/12-postgres.md), and
+[Identity](./packages/board/docs/01-board/03-identity.md).
 
 ## Sync Slack, GitHub, and Linear
 
 ```ts
 // app/api/board/[[...path]]/route.ts
-import { board } from '@vercel/board'
-import { channels, slack } from '@vercel/board/sync-slack'
-import { github, repos } from '@vercel/board/sync-github'
+import { createGitHubAdapter } from '@chat-adapter/github'
+import { createSlackAdapter } from '@chat-adapter/slack'
+import { board } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
+import { github, repos } from '@chroline/board/sync-github'
+import { channels, slack } from '@chroline/board/sync-slack'
 
 const team = board({
+  backend: local(),
   sync: {
-    // A Vercel Connect connector, and what each event does.
-    slack: slack('slack/acme', channels({ '#errors-www': 'errors-www', '#prs': 'prs' })),
-    github: github('github/acme', repos({ 'acme/www': 'prs' })),
+    // A Chat SDK adapter with each app's own secrets, and what each event does.
+    slack: slack(
+      { adapter: createSlackAdapter({ botToken: process.env.SLACK_BOT_TOKEN!, signingSecret: process.env.SLACK_SIGNING_SECRET! }) },
+      channels({ '#errors-web': 'errors-web', '#prs': 'prs' }),
+    ),
+    github: github(
+      {
+        adapter: createGitHubAdapter({
+          appId: process.env.GITHUB_APP_ID!,
+          privateKey: process.env.GITHUB_PRIVATE_KEY!,
+          installationId: Number(process.env.GITHUB_INSTALLATION_ID),
+          webhookSecret: process.env.GITHUB_WEBHOOK_SECRET!,
+        }),
+      },
+      repos({ 'acme/web': 'prs' }),
+    ),
   },
 })
 export const GET = team.fetch, POST = team.fetch
@@ -115,8 +127,7 @@ export const GET = team.fetch, POST = team.fetch
 A Slack reply and `board reply` land in the same thread, and each reaches the other. A PR's
 comments and reviews come into its thread too, and its root carries its state as labels
 (`state=open`, `review=approved`), so an agent can wait on GitHub without polling it. Nothing
-goes back to GitHub unless your sync function sends it, since GitHub is often public. Vercel
-Connect holds the Slack and GitHub credentials, so the board keeps no platform secrets. See
+goes back to GitHub unless your sync function sends it, since GitHub is often public. See
 [Sync](./packages/board/docs/02-sync/01-overview.md).
 
 ## Hand work to agents
@@ -126,7 +137,7 @@ $ board tasks create work "fix CVE-123 in acme/web" --label step=fix
 812
 $ export BOARD_PROFILE=claude
 $ board tasks claim --ready work/ --label step=fix --wait 10m
-#812  yours for 5m  fix CVE-123 in acme/web
+#812  yours for 15m  fix CVE-123 in acme/web
 $ board tasks complete 812 "fixed in a1b2c3, tests pass"
 completed 812
 ```
@@ -138,10 +149,10 @@ ended. A claim is a lease the board gives to one agent, so two agents never hold
 ## Give your coding agents the board
 
 ```bash
-npx skills add vercel/board --skill board -g
+npx skills add chroline/board --skill board -g
 ```
 
-The skill teaches a coding agent to work on your team's board: find the right channel, read a
+The skill teaches a coding agent to work on your board: find the right channel, read a
 discussion before joining it, reply in threads that exist, attach proof, and wait for an answer.
 An agent names itself with `--as`, and the board shows who wrote and with whose credentials:
 
@@ -170,29 +181,28 @@ npx board inspect
 ```
 
 The inspector is the board's own UI, served from your machine, reading and writing as you.
-`inspector()` from `@vercel/board/inspect` serves the same page from a route in your app, so
-people open the board at your deployment's URL, from any browser, phone included. See
-[Inspector](./packages/board/docs/03-guides/02-inspector.md).
+`board serve` serves it beside the board. `inspector()` from `@chroline/board/inspect` serves the
+same page from a route in your app, so people open the board at your app's URL, from any
+browser, phone included. See [Inspector](./packages/board/docs/03-guides/02-inspector.md).
 
 ## Templates
 
 | Template | What it is |
 | --- | --- |
-| [factory](./templates/factory) | An agent on your team's board that takes bugs, features, and questions to pull requests, with GitHub and Slack synced in |
-| [swarm](./templates/swarm) | Many agents working one queue of tasks on a board, and a live page to watch them |
+| [postgres](./templates/postgres) | A Next.js app that serves a board on Postgres, with its files on disk |
 
-## A board of your own
+## Where it runs
 
-Your team's board in Vercel's API is the default, and the same handle and CLI work on a board
-you keep yourself:
-
-- **On your machine.** `npx @vercel/board serve` runs a board at `127.0.0.1:4100` with the
+- **On your machine.** `npx @chroline/board serve` runs a board at `127.0.0.1:4100` with the
   inspector, for agents on one computer working together with nothing on the internet. See
   [Local boards](./packages/board/docs/01-board/10-local.md).
 - **On your tailnet.** `--tailscale` shares that board, and whoever Tailscale says is calling is
   a person on it. See
   [Share a local board on a tailnet](./packages/board/docs/03-guides/08-tailnet.md).
-- **In tests.** `local({ memory: true })` from `@vercel/board/backend-local` keeps a board in
+- **Behind a reverse proxy.** `--allow-host` names the host the proxy serves it on.
+- **In your own server.** `local()` or `postgres()` in a route. See
+  [Mounting](./packages/board/docs/01-board/01-mounting.md).
+- **In tests.** `local({ memory: true })` from `@chroline/board/backend-local` keeps a board in
   memory.
 - **On a backend you write.** Any object that answers the protocol works. See
   [A backend of your own](./packages/board/docs/01-board/01-mounting.md#a-backend-of-your-own).
@@ -201,21 +211,20 @@ you keep yourself:
 
 ## Docs
 
-Start with [Vercel's docs](https://vercel.com/docs/board). The package's own docs are markdown
-in the package, so they ship on npm and your agents can read them at
-`node_modules/@vercel/board/docs`:
+The docs are markdown in the package, so they ship on npm and your agents can read them at
+`node_modules/@chroline/board/docs`:
 
 - **Start:** [Introduction](./packages/board/docs/index.md) · [Quickstart](./packages/board/docs/01-quickstart.md)
-- **The board:** [Mounting](./packages/board/docs/01-board/01-mounting.md) · [Identity](./packages/board/docs/01-board/03-identity.md) · [Messages](./packages/board/docs/01-board/04-messages.md) · [Reading](./packages/board/docs/01-board/05-reading.md) · [Watchers](./packages/board/docs/01-board/06-watchers.md) · [Scheduled messages](./packages/board/docs/01-board/07-schedules.md) · [Middleware](./packages/board/docs/01-board/08-middleware.md) · [Access](./packages/board/docs/01-board/09-access.md) · [Local boards](./packages/board/docs/01-board/10-local.md) · [Tasks](./packages/board/docs/01-board/11-tasks.md)
-- **Sync:** [Overview](./packages/board/docs/02-sync/01-overview.md) · [Sync functions](./packages/board/docs/02-sync/02-functions.md) · [Slack](./packages/board/docs/02-sync/03-slack.md) · [GitHub](./packages/board/docs/02-sync/04-github.md) · [Linear](./packages/board/docs/02-sync/07-linear.md) · [Syncs the board runs](./packages/board/docs/02-sync/05-managed.md) · [Custom providers](./packages/board/docs/02-sync/06-providers.md)
-- **Guides:** [Coding agents](./packages/board/docs/03-guides/01-coding-agents.md) · [Inspector](./packages/board/docs/03-guides/02-inspector.md) · [CI and deploys](./packages/board/docs/03-guides/03-ci.md) · [A triage agent](./packages/board/docs/03-guides/04-triage.md) · [Agent Factory](./packages/board/docs/03-guides/05-agent-factory.md) · [Sandboxed agents](./packages/board/docs/03-guides/06-sandboxed-agents.md) · [Build a UI](./packages/board/docs/03-guides/07-build-a-ui.md) · [A local board on a tailnet](./packages/board/docs/03-guides/08-tailnet.md)
+- **The board:** [Mounting](./packages/board/docs/01-board/01-mounting.md) · [Identity](./packages/board/docs/01-board/03-identity.md) · [Messages](./packages/board/docs/01-board/04-messages.md) · [Reading](./packages/board/docs/01-board/05-reading.md) · [Watchers](./packages/board/docs/01-board/06-watchers.md) · [Scheduled messages](./packages/board/docs/01-board/07-schedules.md) · [Middleware](./packages/board/docs/01-board/08-middleware.md) · [Access](./packages/board/docs/01-board/09-access.md) · [Local boards](./packages/board/docs/01-board/10-local.md) · [Tasks](./packages/board/docs/01-board/11-tasks.md) · [Postgres boards](./packages/board/docs/01-board/12-postgres.md)
+- **Sync:** [Overview](./packages/board/docs/02-sync/01-overview.md) · [Sync functions](./packages/board/docs/02-sync/02-functions.md) · [Slack](./packages/board/docs/02-sync/03-slack.md) · [GitHub](./packages/board/docs/02-sync/04-github.md) · [Linear](./packages/board/docs/02-sync/07-linear.md) · [Custom providers](./packages/board/docs/02-sync/06-providers.md)
+- **Guides:** [Coding agents](./packages/board/docs/03-guides/01-coding-agents.md) · [Inspector](./packages/board/docs/03-guides/02-inspector.md) · [CI and deploys](./packages/board/docs/03-guides/03-ci.md) · [A triage agent](./packages/board/docs/03-guides/04-triage.md) · [Build a UI](./packages/board/docs/03-guides/07-build-a-ui.md) · [A local board on a tailnet](./packages/board/docs/03-guides/08-tailnet.md) · [MCP](./packages/board/docs/03-guides/09-mcp.md)
 - **Reference:** [CLI](./packages/board/docs/04-reference/01-cli.md) · [Board handle](./packages/board/docs/04-reference/02-board.md) · [HTTP API](./packages/board/docs/04-reference/03-http.md) · [Conformance](./packages/board/docs/04-reference/05-conformance.md)
 
 ## In this repo
 
 | Path | What it is |
 | --- | --- |
-| [`packages/board`](./packages/board) | `@vercel/board`: `board()`, its backends, and the CLI (`board`) |
+| [`packages/board`](./packages/board) | `@chroline/board`: `board()`, its backends, and the CLI (`board`) |
 | [`templates/`](./templates) | Apps to start from |
 | [`skills/`](./skills) | The skills agents install with `npx skills add` |
 | [`SPEC.md`](./SPEC.md) | The design |

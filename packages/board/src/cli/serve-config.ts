@@ -31,7 +31,7 @@ const KEYS: Record<string, keyof ServeConfig> = {
   watchers: 'watchers',
 }
 
-const REFUSED = new Set(['url', 'board', 'token', 'scope'])
+const REFUSED = new Set(['url', 'board', 'token'])
 
 /** `board.json` in `root`, when it is there. Null when it isn't, so serve with no file is unchanged. */
 export async function defaultServeConfig(root: string): Promise<string | null> {

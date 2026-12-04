@@ -191,7 +191,7 @@ describe("the inspector's page, reading", () => {
   })
 
   it("says what a board that can't read its feed's newest events across channels answered, where they would be, and follows the feed from now", async () => {
-    const words = "Vercel's boards don't support reading the newest events of several channels at once here yet: read one channel's, with `channel`"
+    const words = "This board doesn't support reading the newest events of several channels at once yet: read one channel's, with `channel`"
     next.set('GET /events', [refuse(501, 'not_supported', words)])
     asked.length = 0
     await page.boot()
@@ -220,7 +220,7 @@ describe("the inspector's page, reading", () => {
     expect(Object.keys(page.getState().messages)).toEqual(expect.arrayContaining(['80', '81', '82', '83']))
 
     // A board with no index for it says so, and is asked once: the next filter of its kind shows what's loaded.
-    next.set('GET /threads', [refuse(501, 'not_supported', "Vercel's boards don't support reading threads by text yet")])
+    next.set('GET /threads', [refuse(501, 'not_supported', "This board doesn't support reading threads by text yet")])
     asked.length = 0
     await page.loadFiltered('ops', { text: 'kestrel', label: [] })
     await page.loadFiltered('ops', { text: 'merlin', label: [] })

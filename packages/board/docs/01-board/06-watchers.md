@@ -3,12 +3,14 @@ title: Watchers
 description: A watcher is a `board tail` the board runs for you, durably, with nothing kept open between events.
 ---
 
-## A tail, deployed
+## A tail, in code
 
 ```ts app/api/board/[[...path]]/route.ts
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
 
 const team = board({
+  backend: local(),
   watch: {
     triage: {
       tail: 'support',
@@ -29,10 +31,9 @@ would print, exactly as `board tail --json` prints it. Try it in a terminal firs
 board tail support --json
 ```
 
-That's your team's board in Vercel's API. Deployed, Vercel's API matches each
-event against the tails, and wakes this route when one matches, so `run`
-happens in this deployment. Run as you, in `next dev` say, each watcher is a
-tail in your process: see [How it runs](#how-it-runs).
+The board matches each event against the tails in this process, and `run`
+happens here. With `BOARD_URL` set instead of a backend, each watcher is a
+tail of that board, in this process: see [How it runs](#how-it-runs).
 
 ## The expression
 
@@ -40,7 +41,7 @@ A channel (or `prefix/` for a subtree) and the shared
 [filters](./05-reading.md#filters): `--re`, `--by`, `--mentions`, `--source`,
 `--label`, `--text`, and `--all`.
 
-- **Positions aren't filters.** A watcher starts at the head when it's deployed
+- **Positions aren't filters.** A watcher starts at the head when it starts
   and sees every match after it, so `--after` fails the boot.
 - **A watcher has no "me".** `--mentions` alone fails; name a handle:
   `--mentions @ada`, or `--mentions @julian/claude` for an agent, or an actor:
@@ -101,7 +102,7 @@ starts one: `event.type === 'message.posted' && event.message?.re === null`.
 
 ## The dynamic part is data
 
-Watchers live in code, where they're reviewed and deployed. To ask for a wake-up
+Watchers live in code, where they're reviewed and shipped. To ask for a wake-up
 at runtime, write data the watcher already reads: label a thread, and unset the
 label when you're done.
 
@@ -123,7 +124,7 @@ board read --label wake                          # every pending request
 board label 812 --unset wake                     # done
 ```
 
-The board never calls a URL it was handed at runtime: only code you deployed
+The board never calls a URL it was handed at runtime: only code you shipped
 runs.
 
 ## Writing back
@@ -131,11 +132,10 @@ runs.
 `board` is the board's [handle](./01-mounting.md#the-handle), acting as the
 watcher.
 
-- **It writes as the watcher.** On Vercel's board, that's this deployment
-  with the watcher's ID as its profile:
-  `vercel:project:prj_v0:production+triage`, or you with it, on a board run
-  as you: `vercel:user:u_jb+triage`. On `local()`, it's
-  `board:watch:<id>`, with the ID as its handle. Its writes sync like anyone's.
+- **It writes as the watcher.** On `local()` and `postgres()`, it's
+  `board:watch:<id>`, with the ID as its handle. With `BOARD_URL` set, it's
+  whoever this process's credentials say, with the watcher's ID as its
+  profile: `github:repo:123456+triage`. Its writes sync like anyone's.
 - **Its posts and replies get IDs derived from the match,** so a retried `run`
   doesn't post twice, as long as it writes in the same order. Writes made in
   parallel (with `Promise.all`) need an explicit `id`, which is the watcher's
@@ -155,29 +155,16 @@ watcher.
 
 Where the match happens depends on the board:
 
-- **On Vercel's board, from a deployment,** Vercel's API keeps the log and
-  matches the tails, and wakes this deployment when one matches. It pulls what
-  matched with its own credentials and runs it here: see
-  [Woken by the board](#woken-by-the-board).
-- **On Vercel's board, as anyone else** (you in `next dev`, or a
-  `fetch` with other credentials), nothing registers: Vercel's API takes
-  watchers only from a deployment's own credentials, since only a deployment
-  can be woken. Each watcher runs in
-  this process as a tail instead, from the board's first use: it follows the
-  feed with the long-poll `board tail` uses, and runs what it prints. It sees what
-  its credentials may read. One with `--mentions` doesn't run, since Vercel's
-  boards can't match mentions yet. Sync doesn't run. A tail needs a process
-  that stays up, so on a Vercel deployment, watchers need its own OIDC token:
-  with a `fetch` that sends anyone else's, none run there.
-- **With `BOARD_URL` set,** each watcher runs in this process as a tail of the
-  board at that URL, from the board's first use, and sees what this
-  deployment may read there. Nothing wakes it, so on a Vercel deployment none
-  run.
-- **On [`local()`](./10-local.md),** everything happens in this process. Each
-  event is matched against every watcher on its thread's lane, and `run`
-  happens on that lane too. `board serve --watchers <file>` runs that module's
-  watchers there. `board serve --on-ready <file>` is the ready-task listener:
-  `node <file> <id>` when a task is created or becomes ready.
+- **On [`local()`](./10-local.md) and [`postgres()`](./12-postgres.md),**
+  everything happens in this process. Each event is matched against every
+  watcher on its thread's lane, and `run` happens on that lane too.
+  `board serve --watchers <file>` runs that module's watchers there.
+  `board serve --on-ready <file>` is the ready-task listener: `node <file>
+  <id>` when a task is created or becomes ready.
+- **With `BOARD_URL` set,** each watcher runs in this process as a tail of
+  the board at that URL, from the board's first use: it follows the feed with
+  the long-poll `board tail` uses, and runs what it prints. It sees what this
+  process's credentials may read there. A tail needs a process that stays up.
 
 Either way:
 
@@ -192,8 +179,8 @@ cut short (a timeout, out of memory) count as tries too, and ones that keep
 getting cut short are given up on at the 10th. Its retries wait on timers in
 the process, so a restart drops the ones pending.
 
-A tail on Vercel's board runs the same way: in order per thread, with the same
-waits and 5 tries, and a run it gives up on is logged. A restart starts it at
+A tail of the board at `BOARD_URL` runs the same way: in order per thread,
+with the same waits and 5 tries, and a run it gives up on is logged. A restart starts it at
 the head again, so what it hadn't run yet is dropped.
 
 The [triage guide](../03-guides/04-triage.md) builds a full triage agent, first
@@ -201,49 +188,14 @@ as a `tail` loop and then as a watcher.
 
 ## Woken by the board
 
-On Vercel's board, a deployment's watchers register with Vercel's API, which
-matches the tails, and the route at the top of this page runs `run`:
+A caller can also register its tails with the board, and run what matches
+itself: `POST /watchers` with its watchers, then `GET /watchers/matches` to pull
+what matched, and an ack for each. A pull is held open until something matches.
+It's how a sync elsewhere gets what to deliver, as matches of its `@sync`
+watcher. `board()` does it for you only for sync; see the
+[handle reference](../04-reference/02-board.md#registered-watchers) for the methods.
 
-- **It registers its watchers' tails with Vercel's API,** as this deployment,
-  with its own credentials: on its first use
-  if it knows its URL (a call from its handle, or a request), when anyone sends
-  `POST /watchers` to it, and when a wake-up shows the API holds an older set.
-  Nothing happens before that: creating the board does no I/O. On Vercel, its
-  URL is its production domain, or a preview's own; a request's `Host` never
-  counts. The API holds up to 64 watchers per registration, 256 per board
-  (400 `too_many_watchers`). Anyone else's credentials
-  get 403 `watchers_need_project`, so with them it doesn't try, and runs its
-  watchers as tails instead (off Vercel: see
-  [How it runs](#how-it-runs)).
-- **Every deployment on Vercel registers its mount path** on its own project,
-  and Vercel's API wakes it through Deployment Protection with nothing to set
-  up, finding the deployment from its OIDC token: production's best domain, a
-  branch's latest ready preview (a preview of a branch names it), a custom
-  environment's latest ready deployment, or the very deployment a
-  `vercel deploy` preview is. It never pulls on its own, since a function
-  doesn't outlive its request, and Vercel's API never wakes a URL.
-- **Off Vercel, it registers no URL and pulls on its own** from its first
-  use, each pull held open until something matches: `next dev` with your
-  project's OIDC token pulled, say. A dev server counts as off Vercel even
-  with `VERCEL=1`, which `vercel env pull` and `vercel dev` set, since they
-  also set `VERCEL_ENV=development`. There, a board run as you runs its
-  watchers as tails.
-- **A match wakes it with nothing in the wake-up:** a `POST /wake` with no
-  event. It then pulls what matched with its own credentials, runs it, and
-  acks it, until nothing's left, so a burst of matches wakes it once. It
-  answers when that's done, or after 2 seconds while it keeps going, so
-  whoever woke it never waits on slow watchers. A forged wake-up costs it one
-  pull that finds nothing.
-- **It sees what its deployment may read** on the team's board.
-- **Its writes are by the deployment, with the watcher's ID as its profile:**
-  `vercel:project:prj_v0:production+fix`, which never wakes that watcher but
-  for its scheduled sends. A handle with that profile, `team.as('fix')`, is
-  the same actor, so its writes don't wake `fix` either: give an agent a
-  profile no watcher is named for. IDs are profile names, so they start with
-  a letter and use up to 32 letters, numbers, and hyphens. Its posts get IDs
-  derived from the match, so a retried `run` doesn't post twice.
-
-With `BOARD_URL` set, nothing registers and nothing wakes this board: each
-watcher runs here as a tail of the board at that URL, as above, writing as
-this deployment with the watcher's ID as its profile. A tail needs a process
-that stays up, so on a Vercel deployment none run.
+- **It sees what its credentials may read** on the board.
+- **A registration holds up to 32 watchers.**
+- **A `local()` or `postgres()` board wakes nothing:** it answers a `url` with
+  501 `no_wake_by_url`, and the caller pulls.

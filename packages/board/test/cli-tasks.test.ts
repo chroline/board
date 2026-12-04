@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { MessageView } from '../src/api/routes.ts'
 import { serve } from './http.ts'
-import { personToken } from './harness.ts'
+import { personToken, repositoryId } from './harness.ts'
 import { tmp, url, useBoard, vb } from './cli-harness.ts'
 import { asProfile, bo, claimOn, create, deployment, failure, ok, start, task, until } from './cli-tasks-harness.ts'
 
@@ -94,7 +94,7 @@ describe('board tasks', () => {
     // A thread someone else started, made a task as it is: it's still theirs to edit, and its text is theirs.
     const issue = (await ok(['post', 'issues', 'export times out past 10k rows', '--label', 'kind=bug'], await bo())).trim()
     expect(await ok(['tasks', 'create', issue])).toBe(`${issue}\n`)
-    expect(await task(issue)).toMatchObject({ text: 'export times out past 10k rows', by: { actor: 'vercel:user:u_bo' }, labels: { kind: 'bug', 'board.task': 'ready' }, task: { state: 'ready', owner: 'vercel:user:u_julian' } })
+    expect(await task(issue)).toMatchObject({ text: 'export times out past 10k rows', by: { actor: 'local:user:u_bo' }, labels: { kind: 'bug', 'board.task': 'ready' }, task: { state: 'ready', owner: 'local:user:u_julian' } })
     const refused = await vb(['tasks', 'create', issue, 'mine now'])
     expect(refused).toMatchObject({ code: 2, stdout: '' })
     expect(refused.stderr).toBe(`error: #${issue} becomes a task as it is: text is for a new thread.\n\n  Make it a task as it is:\n    board tasks create ${issue}\n`)
@@ -106,7 +106,7 @@ describe('board tasks', () => {
 
     // --for is one of your own profiles, and --needs the tasks it waits for.
     const waiting = JSON.parse(await ok(['tasks', 'create', 'made', 'review it', '--needs', `#${issue}`, '--for', 'Reviewer', '--json'])) as { task: MessageView; outcome: string }
-    expect(waiting).toMatchObject({ outcome: 'created', task: { text: 'review it', task: { state: 'waiting', needs: [issue], for: 'vercel:user:u_julian+reviewer' } } })
+    expect(waiting).toMatchObject({ outcome: 'created', task: { text: 'review it', task: { state: 'waiting', needs: [issue], for: 'local:user:u_julian+reviewer' } } })
 
     // The same key again is the same task; the text can come from stdin.
     const once = await create('made', 'deploy a1b2c3', ['--idempotency-key', 'deploy-a1b2c3'])
@@ -146,23 +146,23 @@ describe('board tasks', () => {
   }, 30_000)
 
   it("says who a new task's text mentions, and warns for a handle that mentions no one", async () => {
-    // A Vercel login's handle and name are its user ID, and it's known once it has written.
+    // A local user's handle and name are its user ID, and it's known once it has written.
     await ok(['post', 'mentions', 'hello'])
     const made = await vb(['tasks', 'create', 'mentions', 'for @u_julian and @nobody'])
     expect(made).toMatchObject({ code: 0, stderr: 'warning: @nobody names no one here: it stays text, and mentions no one.\n' })
     const [id, ...said] = made.stdout.trimEnd().split('\n')
     expect(said).toEqual(['mentioned  u_julian  @u_julian'])
-    expect((await task(id!)).text).toBe('for @[vercel:user:u_julian] and @nobody')
+    expect((await task(id!)).text).toBe('for @[local:user:u_julian] and @nobody')
     // With --json they're in the result, with the warning.
     const again = JSON.parse((await vb(['tasks', 'create', 'mentions', 'and @u_julian again', '--json'])).stdout)
-    expect(again.mentions).toEqual([{ written: '@u_julian', actor: { id: 'vercel:user:u_julian', handle: 'u_julian', name: 'u_julian' }, candidates: [] }])
-    expect(again.task.text).toBe('and @[vercel:user:u_julian] again')
+    expect(again.mentions).toEqual([{ written: '@u_julian', actor: { id: 'local:user:u_julian', handle: 'u_julian', name: 'u_julian' }, candidates: [] }])
+    expect(again.task.text).toBe('and @[local:user:u_julian] again')
   })
 
   it('claims a task by its ID for a lease, and tells a second claim who to ask', async () => {
     const id = await create('claims', 'migrate the table')
     expect(await ok(['tasks', 'claim', `#${id}`, '--lease', '30s'])).toBe(`#${id}  yours for 30s  migrate the table\n`)
-    expect((await task(id)).task).toMatchObject({ state: 'claimed', epoch: 1, claim: { actor: 'vercel:user:u_julian' } })
+    expect((await task(id)).task).toMatchObject({ state: 'claimed', epoch: 1, claim: { actor: 'local:user:u_julian' } })
 
     const taken = await vb(['tasks', 'claim', id], await bo())
     expect(taken).toMatchObject({ code: 1, stdout: '' })
@@ -204,11 +204,11 @@ describe('board tasks', () => {
     expect(picked).toMatchObject({ code: 2, stdout: '' })
     expect(picked.stderr).toMatch(/^error: Can't claim a task in next\. --from takes an owner's ID: several can share a handle\.\n  [^\n]+\n\n  See everyone's IDs:\n    board actors\n$/)
     expect(failure(await vb(['tasks', 'claim', '--ready', 'next', '--from', 'bo', '--json']))).toMatchObject({ reason: 'invalid_from', data: { error: { code: 'invalid_from', status: 400 } } })
-    expect(await ok(['tasks', 'claim', '--ready', 'next', '--label', 'step=fix', '--from', 'vercel:user:u_bo', '--lease', '5m'])).toBe(`#${theirs}  yours for 5m  bo's fix\n`)
-    // A project's handle is the one its token gave it, which the board checked, and one on another team can have it too.
+    expect(await ok(['tasks', 'claim', '--ready', 'next', '--label', 'step=fix', '--from', 'local:user:u_bo', '--lease', '5m'])).toBe(`#${theirs}  yours for 5m  bo's fix\n`)
+    // A repository's handle is the one its token gave it, which the board checked, and its ID is what names it.
     const deployed = await create('next', 'roll back www', ['--label', 'step=ops'], await deployment())
-    expect(failure(await vb(['tasks', 'claim', '--ready', 'next', '--label', 'step=ops', '--from', 'web', '--json'])).reason).toBe('invalid_from')
-    expect(await ok(['tasks', 'claim', '--ready', 'next', '--label', 'step=ops', '--from', 'vercel:project:prj_web:production'])).toBe(`#${deployed}  yours for 15m  roll back www\n`)
+    expect(failure(await vb(['tasks', 'claim', '--ready', 'next', '--label', 'step=ops', '--from', 'acme/web', '--json'])).reason).toBe('invalid_from')
+    expect(await ok(['tasks', 'claim', '--ready', 'next', '--label', 'step=ops', '--from', `github:repo:${repositoryId('acme/web')}`])).toBe(`#${deployed}  yours for 15m  roll back www\n`)
     expect(await ok(['tasks', 'claim', '--ready', 'next'])).toBe(`#${review}  yours for 15m  review\n`)
 
     // A wait that runs out is a timeout, as `wait`'s is.
@@ -338,7 +338,7 @@ describe('board tasks', () => {
   }, 60_000)
 
   it('says a board keeps no tasks where it answers so', async () => {
-    // A board in front of this one that keeps none, as one on Vercel's API answers today.
+    // A board in front of this one that keeps none.
     const taskless = await serve(async (request) => {
       const to = new URL(request.url)
       if (/\/tasks(\/|$)/.test(to.pathname)) return Response.json({ error: { code: 'no_tasks', message: 'this board keeps no tasks' } }, { status: 501 })

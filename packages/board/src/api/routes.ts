@@ -70,8 +70,7 @@ export const Filters = z.object({
   mentions: z.string().optional(),
   label: repeated.pipe(z.array(LabelFilter)).optional(),
   /**
-   * Where messages came from: a sync key such as `slack`, or `board` for the board itself. On Vercel's board, another
-   * project's key is `<project>/<key>`, by its name (up to 100 characters) or its ID.
+   * Where messages came from: a sync key such as `slack`, or `board` for the board itself.
    */
   from: z.string().min(1).max(165).optional(),
   /** Case-insensitive words the text contains. */
@@ -245,41 +244,6 @@ export const SchedulesQuery = z.object({
   all: flag.optional(),
 })
 
-/**
- * The sources a board that runs syncs itself brings in: `slack`, a Slack channel mirrored both
- * ways through Vercel's Slack app.
- */
-export const MANAGED_SYNC_SOURCES = ['slack'] as const
-
-/**
- * A sync the board runs itself: one source into one channel, with no deployment of yours.
- *
- * A `slack` sync names the Slack app it mirrors through and the Slack channel it mirrors: `slack`,
- * with the `app` as a connector is named (`slack/vercel` is Vercel's Slack app, the one the board
- * takes so far), the `channel`'s name or ID, and the `workspace`'s domain or ID for a team with
- * more than one. It is `pending` until someone in that channel agrees.
- */
-export const ManagedSyncBody = z
-  .object({
-    channel: ChannelPath,
-    source: z.enum(MANAGED_SYNC_SOURCES),
-    slack: z
-      .object({
-        // Any app's name is sent on: which ones the board mirrors through is the board's to say.
-        app: z.string().max(100).regex(/^slack\/[^\s/:]+$/, 'name the Slack app as a connector is named: slack/vercel'),
-        channel: z.string().min(1).max(100),
-        workspace: z.string().min(1).max(100).optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict()
-
-export const ManagedSyncsQuery = z.object({
-  /** One channel's syncs. */
-  channel: z.string().optional(),
-})
-
 /** A channel, or with a trailing `/` it and every channel under it: `work`, `work/`. As long as a grant's pattern for either. */
 const ChannelOrSubtree = z.string().max(CHANNEL_PATTERN_MAX).regex(/^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*\/?$/, 'name a channel, or a channel and its subtree (work/)')
 
@@ -297,8 +261,7 @@ const Claimed = { epoch: z.number().int().positive(), token: z.string().min(1).m
 
 /**
  * A claim's token can be the caller's own: a secret it can derive again anywhere, as an HMAC-SHA256
- * of its run's ID in base64url, so no store has to remember it. It's 32 bytes in base64url, as
- * Vercel's API takes one. Claiming a task its live claim holds with that claim's token answers the
+ * of its run's ID in base64url, so no store has to remember it. It's 32 bytes in base64url. Claiming a task its live claim holds with that claim's token answers the
  * claim as it is.
  */
 const ClaimToken = { token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'a claim token is 32 bytes in base64url: 43 characters').optional() }
@@ -453,19 +416,16 @@ export const CancelTaskBody = z.object({ reason: SentTaskNote })
 
 const CanGrant = z.union([z.literal('all'), z.array(z.string().min(1).max(16)).max(8)])
 const ClaimValue = z.string().min(1).max(1000)
-const Environments = z.array(z.string().min(1).max(100)).min(1).max(16)
 
 /**
- * Who a grant names, as people write it: a user by email (or, where the board can't look one up,
- * by ID), a project by name or ID, a repository by `owner/name`. The board resolves names and keeps
- * IDs; a board that verifies tokens itself takes IDs only. A `user` names `email` or `userId`.
+ * Who a grant names, as people write it: a user by ID (or by email, where the board's verifier
+ * names people by their logins), a repository by `owner/name`, an OIDC issuer's tokens by their
+ * claims. A `user` names `email` or `userId`.
  * Nothing else: a key it doesn't know (a misspelled `workflows`, say) is a 400, never dropped,
  * since dropping it would name more than was meant.
  */
 export const PrincipalInput = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('user'), email: z.string().min(3).max(320).optional(), userId: z.string().min(1).max(200).optional() }),
-  // Its environments are where its deployments get in; a principal to remove leaves them out.
-  z.strictObject({ kind: z.literal('project'), project: z.string().min(1).max(200), environments: Environments.optional() }),
   z.strictObject({
     kind: z.literal('github'),
     repository: z.string().min(3).max(200),
@@ -475,10 +435,6 @@ export const PrincipalInput = z.discriminatedUnion('kind', [
   }),
   z.strictObject({ kind: z.literal('oidc'), issuer: z.string().min(1).max(1000), claims: z.record(z.string().min(1).max(200), z.union([ClaimValue, z.array(ClaimValue).min(1).max(32)])) }),
   z.strictObject({ kind: z.literal('all-users') }),
-  z.strictObject({ kind: z.literal('all-projects'), environments: Environments.optional() }),
-  // An app by its slug or its client ID.
-  z.strictObject({ kind: z.literal('app'), app: z.string().min(1).max(200) }),
-  z.strictObject({ kind: z.literal('all-apps') }),
   z.strictObject({ kind: z.literal('everyone') }),
 ])
 
@@ -518,26 +474,22 @@ export const RevokeGrantBody = z.strictObject({ lockMeOut: LockMeOut }).optional
 
 /**
  * Which grant decides a channel, and what it gives, for the caller or a principal it names: a
- * `user` (by email, or by ID where the board can't look one up), a `project` in one `environment`
- * (production by default), a `github` repository's run (with its `workflow`, `branch`, and
- * `event`), or an `oidc` issuer's token with each `claim` as `name=value`.
+ * `user` (by ID, or by email where the board's verifier names people by their logins), a `github`
+ * repository's run (with its `workflow`, `branch`, and `event`), or an `oidc` issuer's token with
+ * each `claim` as `name=value`.
  */
 export const ExplainQuery = z
   .object({
     channel: ChannelPath,
     user: z.string().min(1).max(320).optional(),
-    project: z.string().min(1).max(200).optional(),
-    environment: z.string().min(1).max(100).optional(),
     github: z.string().min(3).max(200).optional(),
     workflow: z.string().min(1).max(300).optional(),
     branch: z.string().min(1).max(255).optional(),
     event: z.string().min(1).max(64).optional(),
     oidc: z.string().min(1).max(1000).optional(),
     claim: repeated.optional(),
-    app: z.string().min(1).max(200).optional(),
   })
-  .refine((query) => [query.user, query.project, query.github, query.oidc, query.app].filter((value) => value !== undefined).length <= 1, 'name one principal: user, project, github, oidc, or app')
-  .refine((query) => query.environment === undefined || query.project !== undefined, 'environment goes with project')
+  .refine((query) => [query.user, query.github, query.oidc].filter((value) => value !== undefined).length <= 1, 'name one principal: user, github, or oidc')
   .refine((query) => (query.workflow === undefined && query.branch === undefined && query.event === undefined) || query.github !== undefined, 'workflow, branch, and event go with github')
   .refine((query) => query.claim === undefined || query.oidc !== undefined, 'claim goes with oidc')
 
@@ -568,7 +520,7 @@ export const InboxQuery = z.object({
   channel: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
 })
-/** How many watchers one registration holds on the local engine, which matches every event against every tail. Vercel's API sets its own. */
+/** How many watchers one registration holds on the local engine, which matches every event against every tail. Another backend sets its own. */
 export const REGISTERED_WATCHERS_MAX = 64
 
 /** What every registration carries: its watchers' tails, and its sync entries. */
@@ -582,45 +534,19 @@ const Registering = z.object({
   sync: z.array(z.object({ key: z.string().min(1).max(64), platform: z.string().min(1).max(64) })).max(32).optional(),
 })
 
-/**
- * What a board on `http()` registers with the board it uses: its watchers, and where to wake it,
- * at a URL or at a path on its own project, never both.
- */
-export const RegisterBody = z.union([
-  Registering.extend({
-    /** Without one, the board pulls on its own instead of being woken. */
-    url: z
-      .string()
-      .url()
-      .max(500)
-      .refine((url) => /^https:\/\//.test(url), 'wake-ups go over https')
-      .transform((url) => url.replace(/\/+$/, ''))
-      .nullable()
-      .optional(),
-    path: z.null({ error: 'register a url or a path, not both' }).optional(),
-    branch: z.null({ error: 'a branch goes with a path' }).optional(),
-  }),
-  Registering.extend({
-    url: z.null({ error: 'register a url or a path, not both' }).optional(),
-    /**
-     * Where to wake the caller on its own Vercel project, on a board whose discovery says
-     * `wake_by_path`. The board takes the project and environment from the caller's token and
-     * finds the deployment, so a project can only register itself, and anyone else gets 403
-     * `not_a_project`.
-     */
-    path: z
-      .string()
-      .max(300)
-      .regex(/^\/[^?#]*$/, 'a path starts with / and has no query or fragment')
-      .transform((path) => path.replace(/(.)\/+$/, '$1')),
-    /**
-     * From a preview: the branch whose latest ready preview is woken, since a token says which
-     * project and environment called but not which deployment. Production names none.
-     */
-    branch: z.string().min(1).max(255).nullable().optional(),
-  }),
-])
-/** A registration as a board on `http()` sends it: `{ url?, watch, sync? }` or `{ path, branch?, watch, sync? }`. */
+/** What a registrant registers with the board: its watchers, its sync entries, and where to wake it. */
+export const RegisterBody = Registering.extend({
+  /** Without one, the board pulls on its own instead of being woken. */
+  url: z
+    .string()
+    .url()
+    .max(500)
+    .refine((url) => /^https:\/\//.test(url), 'wake-ups go over https')
+    .transform((url) => url.replace(/\/+$/, ''))
+    .nullable()
+    .optional(),
+})
+/** A registration as a registrant sends it: `{ url?, watch, sync? }`. */
 export type RegisterInput = z.input<typeof RegisterBody>
 
 /** A pull of the caller's matches: at most `limit`, waiting up to `wait` seconds for one. */
@@ -766,7 +692,7 @@ export const SyncFindQuery = z.object({
 export const SyncCopiesQuery = z.object({ message: repeated.pipe(z.array(Ref).min(1).max(100)) })
 
 /** Platform events for a sync key's inbox, each with the platform's own ID for it, which dedupes it. */
-/** The longest inbox event ID a board takes: Vercel's API refuses a longer one. */
+/** The longest inbox event ID a board takes. */
 export const INBOX_EVENT_ID_MAX = 300
 export const InboxPushBody = z.object({
   events: z.array(z.object({ id: z.string().min(1).max(INBOX_EVENT_ID_MAX), event: ExternalEvent, raw: z.unknown() })).min(1).max(50),
@@ -777,7 +703,7 @@ export const InboxAckBody = z.object({ lease: z.string().min(1).max(64), error: 
 
 /**
  * A direct upload, before its bytes: what the file will be called, its type, its exact size, and
- * the SHA-256 of its bytes, in base64, for a store that signs its URL for them (Vercel's).
+ * the SHA-256 of its bytes, in base64, for a store that signs its URL for them.
  */
 export const UploadStartBody = z.object({
   name: z.string().max(1024).nullable().optional(),
@@ -838,14 +764,8 @@ export type PostInput = z.input<typeof PostBody>
 export type ScheduleInput = z.input<typeof ScheduleBody>
 export type ScheduleBodyOutput = z.output<typeof ScheduleBody>
 export type SchedulesQueryInput = z.input<typeof SchedulesQuery>
-export type ManagedSyncInput = z.input<typeof ManagedSyncBody>
-export type ManagedSyncsQueryInput = z.input<typeof ManagedSyncsQuery>
 /** A principal as `createGrant` and `updateGrant` take it. */
-/**
- * A principal as a handle takes it. A project's environments, and every project's, are production
- * when left out, so the board always gets them; a principal to remove goes by who it is, and keeps
- * none.
- */
+/** A principal as a handle takes it: a principal to remove goes by who it is. */
 export type PrincipalInput = z.input<typeof PrincipalInput>
 /** What a grant gives at a pattern, as a handle takes it: `'all'`, `'none'`, or permissions. `'none'` is `[]` on the wire. */
 export type CanAt = 'all' | 'none' | readonly Permission[]
@@ -858,35 +778,11 @@ export type GrantInput = { principals: readonly PrincipalInput[]; can: GrantCan 
  * back: it takes your own `manage` at a pattern it names, and is 409 `grant_lockout` without it.
  */
 export type GrantWriteOptions = { lockMeOut?: boolean }
-/** What `updateGrant` takes: principals to add, principals to remove (by who they are, environments aside), and a `can` that replaces the grant's. */
+/** What `updateGrant` takes: principals to add, principals to remove (by who they are), and a `can` that replaces the grant's. */
 export type UpdateGrantInput = { add?: readonly PrincipalInput[]; remove?: readonly PrincipalInput[]; can?: GrantCan }
 /** What `createSchema` takes: a version's name, its number, and its JSON Schema. */
 export type SchemaInput = z.input<typeof SchemaBody>
 export type SchedulesQueryOutput = z.output<typeof SchedulesQuery>
-
-/** A sync the board runs itself, as its board's people read it. */
-export type ManagedSyncView = {
-  id: string
-  channel: string
-  source: string
-  /**
-   * The Slack app a `slack` sync mirrors through, as a connector is named (`slack/vercel` is
-   * Vercel's Slack app), the Slack channel it mirrors, by ID, and that channel's name when the
-   * sync was made: a rename in Slack leaves it behind.
-   */
-  slack?: { app: string; workspace: string; channel: string; name?: string }
-  /**
-   * `active` while it runs. `pending` until its source agrees to it, as a Slack channel must, and
-   * `paused` once its source is gone, as a Slack channel Vercel's Slack app can no longer reach
-   * is: nothing syncs in either.
-   */
-  state: 'pending' | 'active' | 'paused'
-  /** Why one that isn't `active` isn't, in the board's words. */
-  reason?: string
-  /** The actor that made it. */
-  by: string
-  createdAt: string
-}
 
 /** A scheduled message. It posts as `by`, its creator; each message it posts carries `schedule: { id, n }`. */
 export type ScheduleView = {
@@ -920,9 +816,8 @@ export type ScheduleView = {
  * Which grants decide a channel for a principal: the `pattern` that won there (an exact channel,
  * then the longest subtree, then `*`), the patterns it won `over` (the others its grants name that
  * cover the channel, most specific first), the `level` that won at it, the `grants` at that level,
- * which add up, and what they give, `can`, after `capped`, the team role that caps a person's. `pattern` and `level` are null where no grant decides: the
- * board's own code, its own deployments where it runs, or a principal nothing lets in, whose `can`
- * is empty.
+ * which add up, and what they give, `can`, after `capped`, the role that caps a person's. `pattern` and `level` are null where no grant decides: the
+ * board's own code, or a principal nothing lets in, whose `can` is empty.
  */
 export type Explanation = {
   channel: string
@@ -937,13 +832,9 @@ export type Explanation = {
 /** A principal as a grant keeps it: IDs, with the names the board knows beside them. */
 export type PrincipalView =
   | { kind: 'user'; userId: string; email: string | null }
-  | { kind: 'project'; projectId: string; name: string | null; environments: string[]; teamId: string | null }
   | { kind: 'github'; repositoryId: string | null; repository: string; workflow?: string; branch?: string; event?: string }
   | { kind: 'oidc'; issuer: string; claims: Record<string, string | string[]> }
   | { kind: 'all-users' }
-  | { kind: 'all-projects'; environments: string[] }
-  | { kind: 'app'; clientId: string; name: string | null }
-  | { kind: 'all-apps' }
   | { kind: 'everyone' }
 
 /** A grant: who it names, what it lets them do, and who changed it last, when. */
@@ -952,7 +843,7 @@ export type GrantView = {
   principals: PrincipalView[]
   /** As it was written: each pattern and `'all'` or its permissions, `[]` for none. */
   can: Record<string, 'all' | Permission[]>
-  /** Whether a person's team role caps what it gives them: a viewer only reads and reacts. False where the board has no roles. */
+  /** Whether a person's role caps what it gives them: a viewer only reads and reacts. False where the board has no roles. */
   capped: boolean
   /** The actor that changed it last, and when: null for one the board started with. */
   by: string | null
@@ -992,11 +883,10 @@ export type TaskClaim = { epoch: number; token: string; until: string }
 
 /**
  * `kind` says who wrote it: a `person` or a platform user (`external`), an agent (`profile`), or a deployment or workflow.
- * `via` is who one with a profile acts through: an agent's person or project, or the principal whose sync speaks for a
- * platform user (`Malte via www (preview)`). `platform` is a platform user's platform (`slack`), for display: their ID
+ * `via` is who one with a profile acts through: an agent's person or workflow, or the principal whose sync speaks for a
+ * platform user (`Malte via acme/web`). `platform` is a platform user's platform (`slack`), for display: their ID
  * names the sync key they came through. `verified` says the board checked who they are rather than taking their name
- * from what they sent: everyone on Vercel's board, and on a local one, whoever shows under the handle a credential it
- * checked gave them, as itself or after `via`.
+ * from what they sent: whoever shows under the handle a credential it checked gave them, as itself or after `via`.
  */
 export type ActorView = Pick<Actor, 'kind' | 'handle' | 'name' | 'avatar' | 'via' | 'platform'> & { verified?: true }
 /** A message as clients see it: its IDs are refs, and `version` says which of two views of it is newer. */
@@ -1072,26 +962,11 @@ export type Discovery = {
   version: string
   url: string
   audience: string
-  team_id: string | null
-  project_id: string | null
-  /**
-   * The board's name, where boards have one: a team's board in Vercel's API (`General`, the default's).
-   * A handle on one says it, for a UI to show which board it's on; `GET /` on a board never does.
-   */
-  name?: string
   /** The board's sync entries: `key` names its webhook and inbox, `platform` is e.g. `slack`. */
   sync: { key: string; platform: string }[]
-  /**
-   * Whether `POST /watchers` takes a `path`: the board wakes the caller's own Vercel project there,
-   * through its Deployment Protection. A board that can't find a project's deployments leaves it out.
-   */
-  wake_by_path?: boolean
 }
 
-/**
- * Watchers a board on `http()` registered here: one registration per principal, woken at a URL
- * or at a path on its own project, never both.
- */
+/** Watchers a registrant registered here: one registration per principal, woken at a URL. */
 export type RegistrationView = {
   /** The principal that registered. Its watchers write as it, with their IDs as profiles. */
   owner: string
@@ -1100,21 +975,9 @@ export type RegistrationView = {
   sync: { key: string; platform: string }[]
   /** Every wake-up carries it, so the board can tell its registration is stale. */
   hash: string
-} & (
-  | {
-      /** Where it's woken: `<url>/wake`. `null` when it pulls on its own. */
-      url: string | null
-      path?: undefined
-      branch?: undefined
-    }
-  | {
-      url: null
-      /** Where it's woken on its own Vercel project, on a board with `wake_by_path`. */
-      path: string
-      /** The branch whose latest ready preview a preview's `path` wakes. */
-      branch?: string
-    }
-)
+  /** Where it's woken: `<url>/wake`. `null` when it pulls on its own. */
+  url: string | null
+}
 
 /** One match, leased to the registrant that pulled it. */
 export type MatchView = {
@@ -1171,7 +1034,7 @@ export type InboxItem = {
 
 /**
  * A channel, and what its board counts in it: its threads, its messages, and its last message's
- * position. `local()` keeps all three; Vercel's API keeps none, so a board on it leaves them out.
+ * position. `local()` keeps all three; a board that keeps none leaves them out.
  */
 export type ChannelView = { path: string } & Partial<Omit<Channel, 'path'>>
 /** A page of channels. `next` reads the page after it, as `after`: null when this is the last. `cursor` is where the board is now. */
@@ -1215,7 +1078,7 @@ export type ThreadsPage = {
    */
   older?: string | null
   /**
-   * Set by a board that keeps no search index (Vercel's) on a read by `mentions` or `text`: how many threads of the
+   * Set by a board that keeps no search index on a read by `mentions` or `text`: how many threads of the
    * channel's page it looked through, matching each one's first and newest message. Its `older` pages back the same way.
    */
   scanned?: number
@@ -1277,7 +1140,7 @@ export type InboxEntry = {
 
 /** The route table: method, path, and the schemas that validate input. */
 export const routes = {
-  /** Where the board is, its project, and its sync entries. No token. */
+  /** Where the board is, and its sync entries. No token. */
   discovery: { method: 'GET', path: '/' },
   me: { method: 'GET', path: '/me' },
   channels: { method: 'GET', path: '/channels', query: ChannelsQuery },
@@ -1307,12 +1170,6 @@ export const routes = {
   schedules: { method: 'GET', path: '/schedules', query: SchedulesQuery },
   /** Its creator, or manage in its channel, may cancel a schedule. Canceling one that's done is a no-op. */
   cancelSchedule: { method: 'POST', path: '/schedules/:id/cancel' },
-  /** Brings a source's events into a channel, run by the board itself: `sync` where they land. Only a board that runs syncs takes one. */
-  createSync: { method: 'POST', path: '/syncs', body: ManagedSyncBody },
-  /** The syncs the board runs itself, oldest first. */
-  syncs: { method: 'GET', path: '/syncs', query: ManagedSyncsQuery },
-  /** Removes one, and what its source keeps for it: `sync` where its events land. What it brought in stays. */
-  removeSync: { method: 'POST', path: '/syncs/:id/remove' },
   /** Tasks, oldest first: open ones unless `state` says otherwise. */
   tasks: { method: 'GET', path: '/tasks', query: TasksQuery },
   /** Starts a thread as a task (`post` there, and `label` for its labels), or makes the thread `re` roots one (`label` there). */

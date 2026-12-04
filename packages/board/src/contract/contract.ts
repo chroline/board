@@ -129,11 +129,9 @@ export const StoredPrincipal = z.object({
   handle: Handle,
   facts: z
     .object({
-      issuer: z.enum(['vercel', 'github', 'oidc', 'host']),
+      issuer: z.enum(['github', 'oidc', 'host']),
       iss: z.string().max(1000),
       claims: z.record(z.string(), z.union([z.string().max(1000), z.number(), z.boolean()])),
-      /** The board's own Vercel team, as the board knew it when it verified the token. */
-      team: z.string().max(200).optional(),
     })
     .optional(),
   scope: z.string().max(CAN_MAX).optional(),
@@ -249,10 +247,6 @@ export const schedulesContract = contract({
       message: MessageId,
       next: Millis.nullable(),
     }),
-    /** (server) The Vercel deployment `deployment` took over every send: an earlier one's timers no longer post. */
-    'schedule.takeover': z.object({ deployment: z.string().min(1) }),
-    /** (server) Deployment `deployment` armed every pending send created through log index `through`. */
-    'schedule.takeover.armed': z.object({ deployment: z.string().min(1), through: z.number().int().nonnegative() }),
   },
 })
 
@@ -281,13 +275,9 @@ const Grant = z.union([z.literal('all'), z.array(z.string().min(1).max(16)).max(
 const Can = z.union([Grant, z.record(z.string().min(1).max(CHANNEL_PATTERN_MAX), Grant)])
 const ClaimValue = z.string().min(1).max(1000)
 
-const Environments = z.array(z.string().min(1).max(100)).max(16)
-
 /** Who a grant names, as the board keeps it: IDs, with the names it knows beside them. */
 const GrantPrincipal = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('user'), userId: z.string().min(1).max(200), email: z.string().max(320).optional() }),
-  // A project on the team the board was on when the grant named it, where the board knew it.
-  z.object({ kind: z.literal('project'), projectId: z.string().min(1).max(200), name: z.string().max(200).optional(), environments: Environments, teamId: z.string().min(1).max(200).optional() }),
   z.object({
     kind: z.literal('github'),
     repository: z.string().min(1).max(200),
@@ -298,9 +288,6 @@ const GrantPrincipal = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('oidc'), issuer: z.string().min(1).max(1000), claims: z.record(z.string().min(1).max(200), z.union([ClaimValue, z.array(ClaimValue).min(1).max(32)])) }),
   z.object({ kind: z.literal('all-users') }),
-  z.object({ kind: z.literal('all-projects'), environments: Environments }),
-  z.object({ kind: z.literal('app'), clientId: z.string().min(1).max(200), name: z.string().max(200).optional() }),
-  z.object({ kind: z.literal('all-apps') }),
   z.object({ kind: z.literal('everyone') }),
 ])
 /** A grant's `can`, as written: each pattern and `'all'` or its permissions. */

@@ -3,11 +3,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { slack, type SlackClient } from '../src/sync/slack.ts'
 import { channels } from '../src/sync/fn.ts'
 import { CLI, tmp } from './cli-harness.ts'
-import { caller, personToken, signedInHome, testBoard } from './harness.ts'
+import { caller, personToken, testBoard } from './harness.ts'
 import { serve } from './http.ts'
 import { fakePlatform, withSlackClient } from './sync-fixtures.ts'
 
-/** The CLI over real HTTP, on a team's board on a2() that runs no sync, which the repo links. */
+/** The CLI over real HTTP, on a board on a2() that runs no sync. */
 let team: ReturnType<typeof testBoard>
 let servers: Awaited<ReturnType<typeof serve>>[] = []
 let teamUrl: string
@@ -19,26 +19,26 @@ beforeAll(async () => {
   teamUrl = `${teamServer.origin}/api/board`
   team = testBoard({ url: teamUrl })
   const clean = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !/^(CLAUDE|CODEX|GROK|PI_|AI_AGENT|BOARD|VERCEL|ACTIONS_ID_TOKEN)/.test(key)),
+    Object.entries(process.env).filter(([key]) => !/^(CLAUDE|CODEX|GROK|PI_|AI_AGENT|BOARD|ACTIONS_ID_TOKEN)/.test(key)),
   )
-  // Linked to the team's board, signed in as `vercel login` leaves it: no token is handed to the CLI.
-  env = { ...clean, BOARD_URL: teamUrl, BOARD_HANDLE: 'julian', HOME: await tmp('board-home-'), XDG_CONFIG_HOME: await signedInHome([teamUrl]) }
+  // Pointed at the board, with a token made out to it.
+  env = { ...clean, BOARD_URL: teamUrl, BOARD_TOKEN: await personToken('u_julian', teamUrl), HOME: await tmp('board-home-'), XDG_CONFIG_HOME: await tmp('board-config-') }
 })
 
 afterAll(async () => {
   await Promise.all(servers.map((server) => server.close()))
 })
 
-/** Slack's Web API, as the app reads #project-vercel-kit: two messages, the older with replies. */
+/** Slack's Web API, as the app reads #project-kit: two messages, the older with replies. */
 const kit = {
   conversations: {
-    list: async () => ({ channels: [{ id: 'CKIT', name: 'project-vercel-kit', is_member: true }] }),
-    info: async () => ({ channel: { id: 'CKIT', name: 'project-vercel-kit', is_member: true } }),
+    list: async () => ({ channels: [{ id: 'CKIT', name: 'project-kit', is_member: true }] }),
+    info: async () => ({ channel: { id: 'CKIT', name: 'project-kit', is_member: true } }),
     join: async () => ({}),
     history: async () => ({
       messages: [
         { ts: '1791399999.000002', user: 'U_JB', text: 'latest' },
-        { ts: '1791389583.493629', user: 'U_ADA', text: 'kit maps slack users to vercel ids' },
+        { ts: '1791389583.493629', user: 'U_ADA', text: 'kit maps slack users to board ids' },
       ],
       has_more: false,
     }),
@@ -58,7 +58,7 @@ describe('the CLI on a board that runs a sync', () => {
     server = await serve((request) => synced.fetch(request))
     url = `${server.origin}/api/board`
     synced = testBoard({ url, sync: { slack: slack({ adapter: p.adapter, client: async () => kit as unknown as SlackClient }, channels({ C1: 'firehose' })) } })
-    home = { ...env, BOARD_URL: url, XDG_CONFIG_HOME: await signedInHome([url]) }
+    home = { ...env, BOARD_URL: url, BOARD_TOKEN: await personToken('u_julian', url) }
   })
   afterAll(() => server.close())
 
@@ -74,9 +74,9 @@ describe('the CLI on a board that runs a sync', () => {
     })
 
   it('reads a source and shows typing through its sync, and a board that runs none says so', async () => {
-    const read = await on(['sources', 'slack', 'read', '#project-vercel-kit', '--json'])
+    const read = await on(['sources', 'slack', 'read', '#project-kit', '--json'])
     expect(read).toMatchObject({ code: 0, stderr: '' })
-    expect(JSON.parse(read.stdout)).toMatchObject({ channel: 'CKIT', name: 'project-vercel-kit', messages: [{ text: 'kit maps slack users to vercel ids' }, { text: 'latest' }] })
+    expect(JSON.parse(read.stdout)).toMatchObject({ channel: 'CKIT', name: 'project-kit', messages: [{ text: 'kit maps slack users to board ids' }, { text: 'latest' }] })
 
     // A thread that came from Slack: typing shows in it there.
     await synced.fetch(
@@ -93,9 +93,9 @@ describe('the CLI on a board that runs a sync', () => {
     expect([p.typing, p.statuses]).toEqual([['slack:C1:200'], ['running tests…']])
 
     // A board that runs no Slack sync doesn't read Slack: only the board that does.
-    expect(await on(['sources', 'slack', 'read', '#project-vercel-kit'], teamUrl)).toMatchObject({
+    expect(await on(['sources', 'slack', 'read', '#project-kit'], teamUrl)).toMatchObject({
       code: 1,
-      stderr: "error: Can't read #project-vercel-kit on slack.\n  this board doesn't run sync entry slack: read it where its sync runs\n",
+      stderr: "error: Can't read #project-kit on slack.\n  this board doesn't run sync entry slack: read it where its sync runs\n",
     })
   })
 

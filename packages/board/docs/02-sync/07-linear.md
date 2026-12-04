@@ -6,24 +6,35 @@ description: Turn each Linear issue into a board thread, with its comments as re
 ## Configure it
 
 ```package-install
-npm i chat @chat-adapter/linear @vercel/connect
+npm i chat @chat-adapter/linear
 ```
 
-`linear(app, sync)` takes a [Vercel Connect](./01-overview.md#set-up-webhooks)
-connector and a [sync function](./02-functions.md). `teams` makes one from a map
-of Linear team keys to board channels. board builds the Chat SDK adapter from the
-connector name:
+`linear(app, sync)` takes the options, with a Chat SDK Linear adapter in its
+default `comments` mode, with the app's own credentials, and a
+[sync function](./02-functions.md). `teams` makes one from a map of Linear team
+keys to board channels:
 
 ```ts app/api/board/[[...path]]/route.ts
-import { board } from '@vercel/board'
-import { linear, teams } from '@vercel/board/sync-linear'
+import { createLinearAdapter } from '@chat-adapter/linear'
+import { board } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
+import { linear, teams } from '@chroline/board/sync-linear'
 
 const team = board({
+  backend: local(),
   sync: {
-    linear: linear('linear/acme', teams({
-      ENG: 'dev',        // ENG-123 and the rest of the team's issues, both ways
-      SUP: 'support',
-    })),
+    linear: linear(
+      {
+        adapter: createLinearAdapter({
+          clientCredentials: { clientId: process.env.LINEAR_CLIENT_ID!, clientSecret: process.env.LINEAR_CLIENT_SECRET! },
+          webhookSecret: process.env.LINEAR_WEBHOOK_SECRET!,
+        }),
+      },
+      teams({
+        ENG: 'dev',        // ENG-123 and the rest of the team's issues, both ways
+        SUP: 'support',
+      }),
+    ),
   },
 })
 export const GET = team.fetch, POST = team.fetch
@@ -117,26 +128,13 @@ they're on.
 
 ## Setup
 
-1. Create a Linear app (**Settings > API > Applications**), through Vercel
-   Connect or by hand, with the `read`, `write`, `comments:create`, and
-   `issues:create` scopes, installed as the app (`actor=app`).
+1. Create a Linear app (**Settings > API > Applications**), with the `read`,
+   `write`, `comments:create`, and `issues:create` scopes, installed as the
+   app (`actor=app`).
 2. Subscribe its webhook to **Issues** and **Comments**, for the teams you map.
-3. Point the webhook at `https://<host>/api/board/webhooks/linear`: Connect's
-   trigger path, or the app's webhook URL with its signing secret.
-
-Without Connect, pass your own adapter, in its default `comments` mode, with the
-app's own credentials:
-
-```ts
-// in board({ sync: { … } }):
-// import { createLinearAdapter } from '@chat-adapter/linear'
-linear({
-  adapter: createLinearAdapter({
-    clientCredentials: { clientId: process.env.LINEAR_CLIENT_ID!, clientSecret: process.env.LINEAR_CLIENT_SECRET! },
-    webhookSecret: process.env.LINEAR_WEBHOOK_SECRET!,
-  }),
-}, teams({ ENG: 'dev' })),
-```
+3. Point the webhook at `https://<host>/api/board/webhooks/linear`, with its
+   signing secret, and pass the app's credentials to the adapter, as in
+   [Configure it](#configure-it).
 
 > [!WARNING]
 > The adapter takes the token's user for itself and skips what they write. With a

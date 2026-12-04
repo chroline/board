@@ -1,6 +1,5 @@
 // How `grants create`, `update`, and `explain` read their flags, and how explain says its answer.
-// A principal flag starts a principal, and the modifiers after it (`--environment`, `--workflow`,
-// `--claim`, …) belong to it, so the flags are read in the order they were typed: a parser that
+// A principal flag starts a principal, and the modifiers after it (`--workflow`, `--claim`, …) belong to it, so the flags are read in the order they were typed: a parser that
 // groups values by name would lose which principal each modifier is for.
 import type { Protocol } from '../api/protocol.ts'
 import type { Explanation } from '../api/routes.ts'
@@ -24,13 +23,12 @@ type PrincipalInput = Protocol['createGrant']['input']['principals'][number]
 type GrantCan = Record<string, 'all' | Permission[]>
 
 /** What starts a principal, after `--`, `--add-`, or `--remove-`. */
-export const KINDS = ['user', 'project', 'github', 'oidc', 'app', 'all-users', 'all-projects', 'all-apps', 'everyone'] as const
+export const KINDS = ['user', 'github', 'oidc', 'all-users', 'everyone'] as const
 type Kind = (typeof KINDS)[number]
 export type Prefix = '' | 'add-' | 'remove-'
 
 /** Each modifier, and the principals it fits. */
 const MODIFIERS: Record<string, readonly Kind[]> = {
-  environment: ['project', 'all-projects'],
   workflow: ['github'],
   'git-branch': ['github'],
   event: ['github'],
@@ -42,7 +40,6 @@ type Started = {
   prefix: Prefix
   kind: Kind
   value: string | undefined
-  environments?: string[]
   workflow?: string
   branch?: string
   event?: string
@@ -52,13 +49,12 @@ type Started = {
 const flagOf = (started: Started) => `--${started.prefix}${started.kind}${started.value !== undefined ? ` ${started.value}` : ''}`
 
 /** The principals the flags name, each with the prefix its flag had, in the order they were typed. */
-export function principalsIn(tokens: readonly OptionToken[], prefixes: readonly Prefix[], removal?: (started: { kind: string; value: string | undefined }) => Recovery[]): { prefix: Prefix; principal: PrincipalInput }[] {
+export function principalsIn(tokens: readonly OptionToken[], prefixes: readonly Prefix[]): { prefix: Prefix; principal: PrincipalInput }[] {
   const started: Started[] = []
   for (const { name, value } of tokens) {
     const prefix = prefixes.find((candidate) => (KINDS as readonly string[]).includes(name.slice(candidate.length)) && name.startsWith(candidate))
     if (prefix !== undefined) {
       const kind = name.slice(prefix.length) as Kind
-      // A repository's ID names one no project of the team links, which Vercel's API can't find by name.
       if (kind === 'github' && !/^([^/\s]+\/[^/\s]+|\d+)$/.test(value ?? '')) throw new GrantMisuse(`--${name} takes owner/repo or the repository's ID, like acme/web or 700001: got ${value}.`)
       started.push({ prefix, kind, value })
       continue
@@ -69,19 +65,10 @@ export function principalsIn(tokens: readonly OptionToken[], prefixes: readonly 
     if (!MODIFIERS[name]!.includes(last.kind)) throw new GrantMisuse(`--${name} is for ${fits(name)}, not ${flagOf(last)}.`)
     const given = value ?? ''
     switch (name) {
-      case 'environment': {
-        // A removal goes by who it is: the project, whatever its environments.
-        if (last.prefix === 'remove-')
-          throw new GrantMisuse(`${flagOf(last)} removes it whatever its environments, so it takes no --environment.`, removal?.({ kind: last.kind, value: last.value }))
-        const environments = given.split(',').map((environment) => environment.trim())
-        if (environments.some((environment) => environment === '')) throw new GrantMisuse(`--environment takes environments, comma-separated, like production,preview: got ${JSON.stringify(given)}.`)
-        last.environments = [...new Set([...(last.environments ?? []), ...environments])]
-        break
-      }
       case 'workflow':
       case 'git-branch':
       case 'event': {
-        // `--git-branch` is the principal's `branch`, as the Vercel CLI names a Git branch.
+        // `--git-branch` is the principal's `branch`.
         const field = name === 'git-branch' ? 'branch' : name
         if (last[field] !== undefined) throw new GrantMisuse(`${flagOf(last)} takes one --${name}: name the repository again for another.`)
         last[field] = given
@@ -101,15 +88,12 @@ export function principalsIn(tokens: readonly OptionToken[], prefixes: readonly 
   return started.map((one) => ({ prefix: one.prefix, principal: inputOf(one) }))
 }
 
-/** A principal as the handle takes it, which makes a project's environments production when they're left out. */
+/** A principal as the handle takes it. */
 function inputOf(started: Started): PrincipalInput {
-  const { environments } = started
   const value = started.value!
   switch (started.kind) {
     case 'user':
       return value.includes('@') ? { kind: 'user', email: value } : { kind: 'user', userId: value }
-    case 'project':
-      return { kind: 'project', project: value, ...(environments ? { environments } : {}) }
     case 'github':
       return {
         kind: 'github',
@@ -120,10 +104,6 @@ function inputOf(started: Started): PrincipalInput {
       }
     case 'oidc':
       return { kind: 'oidc', issuer: value, claims: started.claims ?? {} }
-    case 'app':
-      return { kind: 'app', app: value }
-    case 'all-projects':
-      return { kind: 'all-projects', ...(environments ? { environments } : {}) }
     default:
       return { kind: started.kind }
   }
@@ -172,12 +152,6 @@ export function explainPrincipalOf(tokens: readonly OptionToken[]): { principal:
       const user = principal.email ?? principal.userId!
       return { principal: { user }, subject: user, kind: 'user' }
     }
-    case 'project': {
-      const environments = principal.environments ?? []
-      if (environments.length > 1) throw new GrantMisuse(`explain asks about one environment at a time: --environment ${environments[0]}.`)
-      const environment = environments[0] ?? 'production'
-      return { principal: { project: principal.project, environment }, subject: `${principal.project} in ${environment}`, kind: 'project' }
-    }
     case 'github': {
       const { repository, workflow, branch, event } = principal
       return { principal: { github: repository, ...(workflow ? { workflow } : {}), ...(branch ? { branch } : {}), ...(event ? { event } : {}) }, subject: repository, kind: 'github' }
@@ -190,26 +164,22 @@ export function explainPrincipalOf(tokens: readonly OptionToken[]): { principal:
       }
       return { principal: { oidc: principal.issuer, claims }, subject: principal.issuer, kind: 'oidc' }
     }
-    case 'app':
-      return { principal: { app: principal.app }, subject: principal.app, kind: 'app' }
     default:
-      throw new GrantMisuse(`explain asks about someone: --user, --project, --github, --oidc, or --app, not --${principal.kind}.`)
+      throw new GrantMisuse(`explain asks about someone: --user, --github, or --oidc, not --${principal.kind}.`)
   }
 }
 
 /** Permissions as `--can` writes them: `all` for every one, `none` for none. */
 const canWords = (can: readonly Permission[]) => (can.length === PERMISSIONS.length ? 'all' : can.length === 0 ? 'none' : can.join(','))
 
-/** The principal flag a level names, for whom explain asked about: `--user`, `--all-projects`, `--everyone`. */
+/** The principal flag a level names, for whom explain asked about: `--user`, `--all-users`, `--everyone`. */
 function levelFlag(level: NonNullable<Explanation['level']>, kind: Kind | null, grants: Explanation['grants']): string | null {
   if (level === 'everyone') return '--everyone'
   const kinds = [...new Set(grants.flatMap((grant) => grant.principals.map((principal) => principal.kind)))]
   const group = level === 'group'
-  const of = kinds.filter((one) => (one === 'all-users' || one === 'all-projects' || one === 'all-apps') === group && one !== 'everyone')
+  const of = kinds.filter((one) => (one === 'all-users') === group && one !== 'everyone')
   if (group) {
     if (kind === 'user') return '--all-users'
-    if (kind === 'project') return '--all-projects'
-    if (kind === 'app') return '--all-apps'
     return of.length === 1 ? `--${of[0]}` : null
   }
   if (kind !== null) return `--${kind}`

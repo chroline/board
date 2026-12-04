@@ -6,9 +6,9 @@ import { SyncProvider, type ProviderPost, type Receive, type ResolvedTarget, typ
 import { channels, mirror, type SyncIn } from '../src/sync/fn.ts'
 import { envelope, eventSchema, type SyncResult } from '../src/sync/events.ts'
 import { fakePlatform } from './sync-fixtures.ts'
-import { BOARD_URL, caller, personToken, testBoard } from './harness.ts'
+import { BOARD_URL, caller, localUserToken, testBoard } from './harness.ts'
 import { oidcTokens, type CallerRequest, type HostPrincipal } from '../src/access/index.ts'
-import { testAuth } from './tokens.ts'
+import { testAuth, testLocal } from './tokens.ts'
 
 /** A host's own verifier, which names the people its tokens are. */
 const hostVerifier = (people: Record<string, HostPrincipal>) => (request: CallerRequest) =>
@@ -143,7 +143,7 @@ function providerContract(name: string, fixture: typeof nativeFixture | typeof c
       }
       const configured = fixture(run, options)
       const board = testBoard({ sync: { tickets: configured.provider } })
-      const call = caller(board.fetch, await personToken())
+      const call = caller(board.fetch, await localUserToken())
       const send = (input: Input, signed = true) => board.fetch(new Request(`${BOARD_URL}/webhooks/tickets`, {
         method: 'POST', headers: signed ? { 'x-native-signature': 'valid' } : {}, body: JSON.stringify(configured.payload(input)),
       }))
@@ -282,7 +282,7 @@ function providerContract(name: string, fixture: typeof nativeFixture | typeof c
       await test.send({ id: 'root', kind: 'message', text: 'hello' })
       await vi.waitFor(() => expect(test.results).toHaveLength(1))
       const uploaded = await test.board.fetch(new Request(`${BOARD_URL}/attachments`, {
-        method: 'POST', headers: { authorization: `Bearer ${await personToken()}`, 'content-type': 'image/png', 'x-board-filename': 'proof.png' }, body: new Uint8Array([1, 2, 3]),
+        method: 'POST', headers: { authorization: `Bearer ${await localUserToken()}`, 'content-type': 'image/png', 'x-board-filename': 'proof.png' }, body: new Uint8Array([1, 2, 3]),
       }))
       const attachment = (await uploaded.json()).attachment
       await test.call('POST', '/messages', { re: test.results[0]!.root, text: 'proof', attachments: [attachment.id] })
@@ -298,11 +298,11 @@ providerContract('Chat SDK bridge', chatFixture)
 providerContract('chatSdk() with no hooks', chatSdkFixture)
 
 describe('who a post is from', () => {
-  it("gives a platform a sender for every author a credential named: a host's person by the handle it named, a Vercel login's by its user ID, and their agents", async () => {
+  it("gives a platform a sender for every author a credential named: a host's person by the handle it named, a local user by theirs, and their agents", async () => {
     const posted = async (verified: boolean) => {
       const provider = new NativeProvider(async (sync) => { await sync.import('tickets') }, {})
-      const board = testBoard({ sync: { tickets: provider }, ...(verified ? { authenticate: hostVerifier({ pt_julian: { id: 'vercel:user:u_julian', kind: 'person', handle: 'julian' } }) } : {}) })
-      const token = verified ? 'pt_julian' : await personToken()
+      const board = testBoard({ sync: { tickets: provider }, ...(verified ? { authenticate: hostVerifier({ pt_julian: { id: 'local:user:julian', kind: 'person', handle: 'julian' } }) } : {}) })
+      const token = verified ? 'pt_julian' : await localUserToken('jules')
       const writers = [
         // A handle and a name the client sends change nothing.
         caller(board.fetch, token, { 'x-board-handle': 'ceo', 'x-board-name': encodeURIComponent('The CEO') }),
@@ -319,44 +319,43 @@ describe('who a post is from', () => {
       return provider.posts.map((post) => [post.body.as, post.body.markdown])
     }
     expect(await posted(true)).toEqual([
-      [{ name: 'julian', avatar: 'https://vercel.com/api/www/avatar?u=julian&s=64&format=png', attribution: '' }, '**julian**: post 0'],
+      [{ name: 'julian', avatar: null, attribution: '' }, '**julian**: post 0'],
       [{ name: 'clever-lemur via julian', avatar: 'https://example.com/lemur.png', attribution: ' via julian' }, '**clever-lemur via julian**: post 1'],
     ])
-    // A Vercel login says only who a person is, so they go by their user ID, and no picture is guessed from it.
     expect(await posted(false)).toEqual([
-      [{ name: 'u_julian', avatar: null, attribution: '' }, '**u_julian**: post 0'],
-      [{ name: 'clever-lemur via u_julian', avatar: 'https://example.com/lemur.png', attribution: ' via u_julian' }, '**clever-lemur via u_julian**: post 1'],
+      [{ name: 'jules', avatar: null, attribution: '' }, '**jules**: post 0'],
+      [{ name: 'clever-lemur via jules', avatar: 'https://example.com/lemur.png', attribution: ' via jules' }, '**clever-lemur via jules**: post 1'],
     ])
   })
 
-  it("gives each write the sender its own credential named: the same person by a host's handle, then by their Vercel login", async () => {
+  it("gives each write the sender its own credential named: a person by a host's handle, then by the local issuer's", async () => {
     const provider = new NativeProvider(async (sync) => { await sync.import('tickets') }, {})
-    // A host that also takes Vercel logins: the same person through either.
-    const host = hostVerifier({ pt_julian: { id: 'vercel:user:u_julian', kind: 'person', handle: 'julian' } })
-    const tokens = oidcTokens(testAuth)
+    // A host that also takes the local issuer's tokens.
+    const host = hostVerifier({ pt_julian: { id: 'local:user:julian', kind: 'person', handle: 'julian' } })
+    const tokens = oidcTokens({ ...testAuth, local: testLocal })
     const board = testBoard({ sync: { tickets: provider }, authenticate: (request) => (request.credential === 'pt_julian' ? host(request) : tokens(request)) })
     await caller(board.fetch, 'pt_julian')('POST', '/messages', { channel: 'tickets', text: 'as the host named me' })
     await vi.waitFor(() => expect(provider.posts).toHaveLength(1))
-    await caller(board.fetch, await personToken('u_julian'), { 'x-board-handle': 'ceo' })('POST', '/messages', { channel: 'tickets', text: 'as my login names me' })
+    await caller(board.fetch, await localUserToken('jules'), { 'x-board-handle': 'ceo' })('POST', '/messages', { channel: 'tickets', text: 'as my login names me' })
     await vi.waitFor(() => expect(provider.posts).toHaveLength(2))
     expect(provider.posts.map((post) => [post.body.as?.name ?? null, post.body.markdown])).toEqual([
       ['julian', '**julian**: as the host named me'],
-      ['u_julian', '**u_julian**: as my login names me'],
+      ['jules', '**jules**: as my login names me'],
     ])
   })
 
-  it("gives an agent with no avatar, or the board's built-in mark, its person's Vercel avatar", async () => {
+  it("gives an agent its own picture, the board's built-in mark included, and none when it has none", async () => {
     const provider = new NativeProvider(async (sync) => { await sync.import('tickets') }, {})
-    const people = { pt_julian: { id: 'vercel:user:u_julian', kind: 'person', handle: 'julian' }, pt_ada: { id: 'vercel:user:u_ada', kind: 'person', handle: 'user-u_ada' } } as const
+    const people = { pt_julian: { id: 'local:user:julian', kind: 'person', handle: 'julian' }, pt_ada: { id: 'local:user:ada', kind: 'person', handle: 'ada' } } as const
     const board = testBoard({ sync: { tickets: provider }, authenticate: hostVerifier(people) })
     const claude = caller(board.fetch, 'pt_julian', { 'x-board-profile': 'claude;avatar="https://board.test/api/board/avatars/claude"' })
-    // No username to go by: the handle the board made up isn't one.
+    // No picture is guessed from a person's handle.
     const unnamed = caller(board.fetch, 'pt_ada', { 'x-board-profile': 'claude' })
     await claude('POST', '/messages', { channel: 'tickets', text: 'from claude' })
     await vi.waitFor(() => expect(provider.posts).toHaveLength(1))
     await unnamed('POST', '/messages', { channel: 'tickets', text: 'from another claude' })
     await vi.waitFor(() => expect(provider.posts).toHaveLength(2))
-    expect(provider.posts[0]!.body.as).toEqual({ name: 'claude via julian', avatar: 'https://vercel.com/api/www/avatar?u=julian&s=64&format=png', attribution: ' via julian' })
+    expect(provider.posts[0]!.body.as).toEqual({ name: 'claude via julian', avatar: 'https://board.test/api/board/avatars/claude', attribution: ' via julian' })
     expect(provider.posts[1]!.body.as?.avatar).toBeNull()
   })
 })

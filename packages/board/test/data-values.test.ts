@@ -106,9 +106,9 @@ describe('a value against a schema', () => {
     expect(takes('time', ['10:20:30Z', '10:20:30.5+02:00', '10:20:30', '24:00:00Z', '10:20Z'])).toEqual([true, true, true, false, false])
     expect(takes('date-time', ['2026-11-10T10:20:30Z', '2026-11-10T10:20:30.123-03:00', '2026-11-10', '2026-02-30T10:20:30Z', 'yesterday'])).toEqual([true, true, false, false, false])
     expect(takes('email', ['ada@acme.com', 'ada.l+board@mail.acme.com', 'ada@acme', '@acme.com', 'a b@acme.com'])).toEqual([true, true, false, false, false])
-    expect(takes('uri', ['https://vercel.com/x?y=1#z', 'mailto:ada@acme.com', '/relative', 'no scheme', 'https://exa mple.com'])).toEqual([true, true, false, false, false])
+    expect(takes('uri', ['https://example.com/x?y=1#z', 'mailto:ada@acme.com', '/relative', 'no scheme', 'https://exa mple.com'])).toEqual([true, true, false, false, false])
     expect(takes('uuid', ['123e4567-e89b-12d3-a456-426614174000', '123E4567-E89B-12D3-A456-426614174000', '123e4567e89b12d3a456426614174000', 'not-a-uuid'])).toEqual([true, true, false, false])
-    expect(takes('hostname', ['vercel.com', 'a-b.c', '-a.com', 'a..b', 'exa_mple.com'])).toEqual([true, true, false, false, false])
+    expect(takes('hostname', ['example.com', 'a-b.c', '-a.com', 'a..b', 'exa_mple.com'])).toEqual([true, true, false, false, false])
     expect(takes('ipv4', ['1.2.3.4', '255.255.255.255', '256.1.1.1', '1.2.3'])).toEqual([true, true, false, false])
     expect(takes('ipv6', ['::1', '2001:db8::8a2e:370:7334', '::ffff:1.2.3.4', '1:2:3:4:5:6:7', '1::2::3', 'g::1'])).toEqual([true, true, true, false, false, false])
     // A format is a string's: another type has none to fail.
@@ -116,15 +116,12 @@ describe('a value against a schema', () => {
   })
 
   it("checks the built-ins, which use a pattern no registered schema can", () => {
-    const [commit, deployment] = BUILT_IN_SCHEMAS.map((schema) => schema.schema)
+    const [commit] = BUILT_IN_SCHEMAS.map((schema) => schema.schema)
     const sha = 'a'.repeat(40)
     expect(ok(commit!, { sha, title: 'fix the build' })).toBe(true)
     expect(ok(commit!, { sha: 'abc123', title: 'fix the build' })).toBe(false)
     expect(ok(commit!, { sha: sha.toUpperCase(), title: 'fix the build' })).toBe(false)
     expect(ok(commit!, { sha, title: '' })).toBe(false)
     expect(ok(commit!, { sha, title: 'fix', author: 'ada' })).toBe(false)
-    expect(ok(deployment!, { url: 'https://board-abc.vercel.app', gitSha: sha })).toBe(true)
-    expect(ok(deployment!, { url: 'http://board-abc.vercel.app' })).toBe(false)
-    expect(ok(deployment!, {})).toBe(false)
   })
 })

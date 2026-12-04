@@ -37,10 +37,10 @@ export type PrincipalKind = 'person' | 'deployment' | 'workflow' | 'external'
  * What it may do is board()'s `access` to say.
  */
 export type Principal = {
-  /** `vercel:user:<id>`, `vercel:project:<id>:<env>`, `github:repo:<id>`, `oidc:<issuer>:<sub>`. */
+  /** `local:user:<handle>`, `github:repo:<id>`, `oidc:<issuer>:<sub>`, or what a host's verifier names. */
   id: string
   kind: PrincipalKind
-  /** Its handle, as what verified it says: a host's verifier's, a Vercel login's user ID, a deployment's project. */
+  /** Its handle, as what verified it says: a host's verifier's, a local user's, a workflow's repository. */
   handle: string
   expiresAt: Date | null
   /** The verified token's claims, so its access can be worked out again later, as a schedule's sends do. Absent for people and the board's own code. */
@@ -55,7 +55,7 @@ export type Granted = Principal & { access: Access }
 /**
  * Whether a caller wrote what `by` says, as far as changing it goes (editing, deleting, canceling a
  * schedule): its principal did, and when it writes as a profile, as that profile. A principal's
- * profiles share its credential (a sandbox's agent writes as one through its deployment's), so the
+ * profiles share its credential (an agent writes as one through its person's), so the
  * principal alone would let one profile change what another wrote. The principal itself, as no
  * profile, changes what any of them wrote.
  */
@@ -63,15 +63,15 @@ export const wroteAs = (caller: { principal: Pick<Principal, 'id'>; actor: { id:
   by.principal === caller.principal.id && (caller.actor.id === caller.principal.id || by.actor === caller.actor.id)
 
 /**
- * Principal IDs a board authenticates: its people, deployments, workflows, and its own code. No
+ * Principal IDs a board authenticates: its people, workflows, and its own code. No
  * platform actor sync writes as may have one, or an import could pass for someone signed in.
  */
-export const authenticates = (id: string) => /^(vercel|oidc|local|board):/.test(id) || id.startsWith('github:repo:')
+export const authenticates = (id: string) => /^(oidc|local|board):/.test(id) || id.startsWith('github:repo:')
 
 /** What a verified token said: its issuer and its claims, never the token itself. */
 export type TokenFacts = {
   /** `host`: a host's own verifier recognized the caller; its claims are when that runs out. */
-  issuer: 'vercel' | 'github' | 'oidc' | 'host'
+  issuer: 'github' | 'oidc' | 'host'
   iss: string
   claims: Readonly<Record<string, string | number | boolean>>
 }
@@ -85,7 +85,6 @@ export type IssuerConfig = {
 
 /** `oidcTokens()`'s options: tests point these at a local issuer; production uses the defaults. */
 export type OidcTokensOptions = {
-  vercel?: IssuerConfig
   github?: IssuerConfig
   /** Keys for the OIDC issuers grants name, by issuer URL, instead of their published JWKS. It trusts no issuer by itself. */
   oidc?: Readonly<Record<string, JWTVerifyGetKey>>
@@ -97,7 +96,6 @@ export type OidcTokensOptions = {
   local?: { issuer: string; jwks: JWTVerifyGetKey }
 }
 
-export const VERCEL_ISSUER = /^https:\/\/oidc\.vercel\.com(?:\/[a-z0-9-]+)?$/
 export const GITHUB_ISSUER = 'https://token.actions.githubusercontent.com'
 
 /**
@@ -140,28 +138,23 @@ export type Known = Pick<Principal, 'id' | 'kind' | 'handle' | 'facts' | 'scope'
 }
 
 /**
- * Who a grant names, as the board keeps it: IDs, with the names it knows beside them. A board
- * that verifies tokens itself knows none, so it keeps what was written: a user's ID, a project's
- * ID, a repository's `owner/name`.
+ * Who a grant names, as the board keeps it: IDs, as written. A board that verifies tokens itself
+ * looks no names up, so it keeps a user's ID and a repository's `owner/name`.
  */
 export type GrantPrincipal =
   | { kind: 'user'; userId: string; email?: string }
-  | { kind: 'project'; projectId: string; name?: string; environments: readonly string[]; teamId?: string }
   | { kind: 'github'; repository: string; repositoryId?: string; workflow?: string; branch?: string; event?: string }
   | { kind: 'oidc'; issuer: string; claims: Readonly<Record<string, string | readonly string[]>> }
   | { kind: 'all-users' }
-  | { kind: 'all-projects'; environments: readonly string[] }
-  | { kind: 'app'; clientId: string; name?: string }
-  | { kind: 'all-apps' }
   | { kind: 'everyone' }
 
 /** A grant the board keeps: who it names, and one `can` for all of them, as written. */
 export type StoredGrant = { id: string; principals: readonly GrantPrincipal[]; can: WrittenCan }
 
 /**
- * What a grant left without `can` gives: what Vercel's API gives a project it lets use a
- * board. Frozen all the way down: board reads it for every such grant, and @vercel/board/access
- * exports it, so code that imports it can't widen them.
+ * What a grant left without `can` gives: read, post, react, and label everywhere. Frozen all the
+ * way down: board reads it for every such grant, and @chroline/board/access exports it, so code
+ * that imports it can't widen them.
  */
 export const DEFAULT_CAN: Can = Object.freeze({ '*': Object.freeze(['read', 'post', 'react', 'label'] as const) })
 const GRANT_CLAIMS_MAX = 32
@@ -179,17 +172,12 @@ export function privateHost(host: string): boolean {
 }
 
 const GRANT_PRINCIPALS_MAX = 32
-/** The environments every Vercel project has: the only ones a grant for every project may name. */
-export const TEAM_ENVIRONMENTS: readonly string[] = ['production', 'preview', 'development']
-const PROJECT_ID = /^prj_[A-Za-z0-9]+$/
 const USER_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/
 /** A login that's a user's ID where the board's verifier names people by one: what a principal's ID can hold, so no `+`. */
 export const LOGIN = /^[a-z0-9][a-z0-9._-]{0,63}@[a-z0-9][a-z0-9.-]{0,127}$/
-/** An app's client ID, as a board that verifies tokens itself takes it. */
-const APP_ID = USER_ID
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
-/** An OIDC issuer a grant may name: an https URL on the internet, not Vercel's or GitHub's, which have kinds of their own. */
+/** An OIDC issuer a grant may name: an https URL on the internet, not GitHub's, which has a kind of its own. */
 function checkIssuer(issuer: string, trusted: readonly string[]) {
   let url: URL
   try {
@@ -197,7 +185,6 @@ function checkIssuer(issuer: string, trusted: readonly string[]) {
   } catch {
     throw invalidGrant(`an oidc principal's issuer is an https URL, got ${issuer}`)
   }
-  if (VERCEL_ISSUER.test(issuer)) throw invalidGrant("name Vercel's deployments as a project or all-projects, not as an oidc issuer")
   if (issuer === GITHUB_ISSUER) throw invalidGrant("name GitHub Actions runs as a github principal, not as an oidc issuer")
   if (url.protocol !== 'https:' || url.search || url.hash || url.username || url.password)
     throw invalidGrant(`an oidc principal's issuer is an https URL with no query or credentials, got ${issuer}`)
@@ -233,26 +220,17 @@ function checkClaims(issuer: string, given: Readonly<Record<string, string | rea
   return claims
 }
 
-/** Environments without repeats, in Vercel's order (production, preview, development), then custom ones by ID. */
-const environmentsOf = (given: readonly string[]) => {
-  const rank = (environment: string) => (TEAM_ENVIRONMENTS.includes(environment) ? TEAM_ENVIRONMENTS.indexOf(environment) : TEAM_ENVIRONMENTS.length)
-  return [...new Set(given)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-}
-
 /** `ci.yml` is `.github/workflows/ci.yml`, as GitHub names a workflow in a token's `workflow_ref`. */
 export const workflowPath = (workflow: string) => (workflow.includes('/') ? workflow : `.github/workflows/${workflow}`)
 
 /**
  * A principal as a board that verifies tokens itself keeps it, or a 400 `invalid_grant` that says
- * what to write. Such a board has nothing to look a name up with, so it takes IDs: a user's ID, a
- * project's `prj_…`, and a repository's `owner/name`, which it matches on the token's claims.
- * `removal`: one to take out of a grant, which names a project without its environments, and an
- * issuer's tokens without a `sub`. `team`: the board's own team, which a project it names is kept
- * on, so it no longer matches once it's moved to another; null where the board doesn't know it, and
- * then a project is its ID on any team. `logins`: the board's verifier names people by their
- * logins, so a user's email is its ID, with nothing to look up.
+ * what to write. Such a board has nothing to look a name up with, so it takes IDs: a user's ID and
+ * a repository's `owner/name`, which it matches on the token's claims. `removal`: one to take out
+ * of a grant, which names an issuer's tokens without a `sub`. `logins`: the board's verifier names
+ * people by their logins, so a user's email is its ID, with nothing to look up.
  */
-export function checkPrincipal(input: PrincipalInput, trusted: readonly string[], removal = false, team: string | null = null, logins = false): GrantPrincipal {
+export function checkPrincipal(input: PrincipalInput, trusted: readonly string[], removal = false, logins = false): GrantPrincipal {
   switch (input.kind) {
     case 'user': {
       if (input.email !== undefined && input.userId !== undefined) throw invalidGrant('a user is its email or its userId, not both')
@@ -266,19 +244,6 @@ export function checkPrincipal(input: PrincipalInput, trusted: readonly string[]
       if (input.userId === undefined || !USER_ID.test(input.userId)) throw invalidGrant("a user is its userId, letters, numbers, and ._-")
       return { kind: 'user', userId: input.userId }
     }
-    case 'project': {
-      if (!PROJECT_ID.test(input.project)) throw invalidGrant(`this board can't look up the project ${input.project}: it verifies tokens itself, so name it by ID, prj_…`)
-      if (removal) return { kind: 'project', projectId: input.project, environments: [] }
-      if (input.environments === undefined) throw invalidGrant(`a project names the environments its deployments get in from, like ['production']`)
-      return { kind: 'project', projectId: input.project, environments: environmentsOf(input.environments), ...(team !== null ? { teamId: team } : {}) }
-    }
-    case 'all-projects': {
-      if (removal) return { kind: 'all-projects', environments: [] }
-      if (input.environments === undefined) throw invalidGrant(`all-projects names the environments its deployments get in from, like ['production']`)
-      const custom = input.environments.filter((environment) => !TEAM_ENVIRONMENTS.includes(environment))
-      if (custom.length > 0) throw invalidGrant(`all-projects names production, preview, or development: ${custom[0]} is one project's`)
-      return { kind: 'all-projects', environments: environmentsOf(input.environments) }
-    }
     case 'github':
       if (!REPOSITORY.test(input.repository)) throw invalidGrant(`a github principal's repository is owner/name, got ${input.repository}`)
       return {
@@ -291,11 +256,7 @@ export function checkPrincipal(input: PrincipalInput, trusted: readonly string[]
     case 'oidc':
       checkIssuer(input.issuer, trusted)
       return { kind: 'oidc', issuer: input.issuer, claims: checkClaims(input.issuer, input.claims, removal) }
-    case 'app':
-      if (!APP_ID.test(input.app)) throw invalidGrant(`an app is its client ID, letters, numbers, and ._-, got ${input.app}`)
-      return { kind: 'app', clientId: input.app }
     case 'all-users':
-    case 'all-apps':
     case 'everyone':
       return { kind: input.kind }
   }
@@ -305,13 +266,13 @@ export function checkPrincipal(input: PrincipalInput, trusted: readonly string[]
 export const principalKey = (principal: GrantPrincipal) => JSON.stringify(principal)
 
 /** Principals checked, without repeats, and a `can` kept as written: what a board that verifies tokens itself stores of a grant. */
-export function checkGrant(body: { principals: readonly PrincipalInput[]; can: unknown }, trusted: readonly string[], team: string | null = null, logins = false): { principals: GrantPrincipal[]; can: WrittenCan } {
+export function checkGrant(body: { principals: readonly PrincipalInput[]; can: unknown }, trusted: readonly string[], logins = false): { principals: GrantPrincipal[]; can: WrittenCan } {
   if (body.principals.length === 0) throw invalidGrant('a grant names at least one principal')
   if (body.principals.length > GRANT_PRINCIPALS_MAX) throw invalidGrant(`a grant names at most ${GRANT_PRINCIPALS_MAX} principals`)
   // Each against the issuers before it in the grant too: two that name the same principals can't sit side by side.
   const seen = [...trusted]
   const checked = body.principals.map((input) => {
-    const principal = checkPrincipal(input, seen, false, team, logins)
+    const principal = checkPrincipal(input, seen, false, logins)
     if (principal.kind === 'oidc') seen.push(principal.issuer)
     return principal
   })
@@ -329,17 +290,15 @@ export function checkCan(can: unknown): WrittenCan {
 }
 
 /**
- * Whether `removal` takes `principal` out of a grant: the same user, project, or issuer and
- * claims, whatever its environments; a repository's principals with the workflow, branch, and
- * event it names, any of them where it names none; a group or everyone by its kind.
+ * Whether `removal` takes `principal` out of a grant: the same user, or issuer and claims; a
+ * repository's principals with the workflow, branch, and event it names, any of them where it
+ * names none; a group or everyone by its kind.
  */
 export function removes(removal: GrantPrincipal, principal: GrantPrincipal): boolean {
   if (removal.kind !== principal.kind) return false
   switch (removal.kind) {
     case 'user':
       return removal.userId === (principal as typeof removal).userId
-    case 'project':
-      return removal.projectId === (principal as typeof removal).projectId
     case 'github': {
       const other = principal as typeof removal
       return (
@@ -353,50 +312,30 @@ export function removes(removal: GrantPrincipal, principal: GrantPrincipal): boo
       const other = principal as typeof removal
       return removal.issuer === other.issuer && JSON.stringify(removal.claims) === JSON.stringify(other.claims)
     }
-    case 'app':
-      return removal.clientId === (principal as typeof removal).clientId
     default:
       return true
   }
 }
 
 /**
- * `added` joined into `principal` when it's the same principal, as a removal would find it: a
- * project's environments, or every project's, together. Null when it's another principal. Adding
- * never narrows what a grant names; a remove and an add in one update do.
+ * `added` when it's the same principal as `principal`, as a removal would find it: `principal`,
+ * which it adds nothing to. Null when it's another principal.
  */
 export function joined(added: GrantPrincipal, principal: GrantPrincipal): GrantPrincipal | null {
-  if (added.kind !== principal.kind) return null
-  if (added.kind === 'project' || added.kind === 'all-projects') {
-    const other = principal as typeof added
-    if (added.kind === 'project' && added.projectId !== (other as typeof added).projectId) return null
-    return { ...other, environments: environmentsOf([...other.environments, ...added.environments]) }
-  }
   return principalKey(added) === principalKey(principal) ? principal : null
 }
 
-/** A person's user ID: `vercel:user:u_123` is `u_123`, and a local board's `local:user:jb` is `jb`. */
+/** A person's user ID: a local board's `local:user:jb` is `jb`. */
 export const userIdOf = (id: string) => id.split(':').slice(2).join(':')
 
 /**
- * A verified principal as `grantAccess` takes it: who it is in grants' terms, and what the board
- * knows of its team. A person on a board that lets them in is on its team; a deployment's project
- * is when its token's `owner_id` is the board's `team`. Null for one no grant names, such as the
- * board's own code.
+ * A verified principal as `grantAccess` takes it: who it is in grants' terms. A person the board
+ * lets in is a member, whom `all-users` names. Null for one no grant names, such as the board's
+ * own code.
  */
-export function callerFacts(principal: Known, facts: TokenFacts | null, team: string | null): Pick<GrantFacts, 'caller' | 'member' | 'teamProject'> | null {
+export function callerFacts(principal: Known, facts: TokenFacts | null): Pick<GrantFacts, 'caller' | 'member'> | null {
   const claims = facts?.claims ?? {}
   if (principal.kind === 'person') return { caller: { kind: 'user', userId: userIdOf(principal.id) }, member: true }
-  if (facts?.issuer === 'vercel')
-    return {
-      caller: {
-        kind: 'project',
-        projectId: String(claims.project_id ?? ''),
-        environment: String(claims.environment ?? ''),
-        ...(typeof claims.owner_id === 'string' ? { teamId: claims.owner_id } : {}),
-      },
-      teamProject: team !== null && claims.owner_id === team,
-    }
   if (facts?.issuer === 'github')
     return {
       caller: {
@@ -442,9 +381,8 @@ export const grantIssuers = (grants: readonly Pick<StoredGrant, 'principals'>[])
 export type Source = GrantSource<StoredGrant>
 
 /**
- * What decides a principal's access: `fixed` for what no grant meets (the board's own code, its
- * own deployments where it runs, a board that keeps no grants), or the facts `grantAccess` decides
- * from: who it is, and the grants.
+ * What decides a principal's access: `fixed` for what no grant meets (the board's own code, a
+ * board that keeps no grants), or the facts `grantAccess` decides from: who it is, and the grants.
  */
 export type Resolved = { fixed: Access } | { facts: GrantFacts<StoredGrant> }
 
@@ -455,54 +393,34 @@ const notGranted = (who: string, grant: string) =>
 /**
  * What principals may do, by the board's grants, as `grantAccess` decides: at each channel, the
  * most specific pattern decides, then the closest principal, and ties add up. People are always
- * let in, and the board's own deployments in its environment may do everything.
+ * let in.
  */
 export function createAuthority(options: {
   /** Whether a host's verifier makes this board's principals: false for one whose verifier is the built-in one alone. */
   hosts: boolean
-  /** The board's own Vercel project and team. */
-  project: () => Promise<{ id: string | null; teamId: string | null }>
   /** The grants the board keeps, as they are now. Null where it keeps none: there, people may do everything. */
   grants?: (() => Promise<readonly StoredGrant[]>) | null
 }) {
   /** What `grantAccess` decides `principal` from: the grants of `snapshot`, when given, or as they are now. Null facts for one no grant names. */
-  async function factsFor(principal: Known, facts: TokenFacts | null, team: string | null, snapshot?: readonly StoredGrant[]): Promise<{ grants: readonly StoredGrant[]; facts: GrantFacts<StoredGrant> | null }> {
+  async function factsFor(principal: Known, facts: TokenFacts | null, snapshot?: readonly StoredGrant[]): Promise<{ grants: readonly StoredGrant[]; facts: GrantFacts<StoredGrant> | null }> {
     const grants = snapshot ?? (options.grants ? await options.grants() : [])
-    const known = callerFacts(principal, facts, team)
+    const known = callerFacts(principal, facts)
     return { grants, facts: known ? { ...known, grants } : null }
   }
 
   /**
-   * What decides a principal that isn't a person: everything for the board's own deployments in
-   * its environment, and for anyone else, the grants that name it. `everyone` lets no one in: a
-   * 401 or 403 that says which grant would, when nothing else names it.
+   * What decides a principal that isn't a person: the grants that name it. `everyone` lets no one
+   * in: a 401 or 403 that says which grant would, when nothing else names it.
    */
   async function byGrants(principal: Known, facts: TokenFacts | null, snapshot?: readonly StoredGrant[]): Promise<Resolved> {
-    const claims = facts?.claims ?? {}
-    const own = facts?.issuer === 'vercel' ? await options.project() : null
-    const environment = String(claims.environment ?? '')
-    // A deployment in the board's own environment runs the board's code. A
-    // preview runs any branch's, so a production board doesn't trust them.
-    const here = boardEnvironment()
-    const ownDeployment = own !== null && own.id !== null && claims.project_id === own.id
-    if (ownDeployment && here !== null && environment === here) return { fixed: FULL_ACCESS }
     if (!facts) throw forbidden("this token can't use this board")
-    const { grants, facts: found } = await factsFor(principal, facts, own?.teamId ?? null, snapshot)
+    const { grants, facts: found } = await factsFor(principal, facts, snapshot)
     if (found && admits(found)) return { facts: found }
     // An issuer a grant names is trusted: its token just isn't one the grant lets in.
     if (facts.issuer === 'oidc' && !grantIssuers(grants).includes(facts.iss)) throw unauthorized(`untrusted issuer: ${facts.iss}`)
     if (facts.issuer === 'oidc') throw forbidden("this token can't use this board: no grant lets in its claims")
-    if (facts.issuer === 'github') {
-      const repository = String(claims.repository ?? '')
-      throw notGranted(repository || 'its repository', `--github ${repository || '<OWNER/REPO>'}`)
-    }
-    const project = String(claims.project_id ?? '') || '<PROJECT_ID>'
-    const grant = `--project ${project} --environment ${environment || '<ENVIRONMENT>'}`
-    if (ownDeployment)
-      throw new HttpError(403, 'forbidden', `this token can't use this board: it runs in ${here ?? 'no Vercel environment'}, and its ${environment || 'unnamed'} deployments need a grant`, {
-        hint: `Grant them: board grants create ${grant}`,
-      })
-    throw notGranted(`project ${project} in ${environment || 'no environment'}`, grant)
+    const repository = String(facts.claims.repository ?? '')
+    throw notGranted(repository || 'its repository', `--github ${repository || '<OWNER/REPO>'}`)
   }
 
   /**
@@ -524,11 +442,11 @@ export function createAuthority(options: {
     }
     if (principal.kind === 'person') {
       if (!options.grants) return { fixed: FULL_ACCESS }
-      const { facts } = await factsFor(principal, null, null, snapshot)
+      const { facts } = await factsFor(principal, null, snapshot)
       return { facts: facts! }
     }
-    // A host's says nothing past its ID, as a principal stored before the board kept claims.
-    return byGrants(principal, (hosted ? undefined : principal.facts) ?? factsFromId(principal.id), snapshot)
+    // A host's says nothing past its ID, so no grant names it.
+    return byGrants(principal, (hosted ? undefined : principal.facts) ?? null, snapshot)
   }
 
   /**
@@ -558,30 +476,9 @@ export function createAuthority(options: {
   return { grant, accessNow, resolve }
 }
 
-/**
- * The Vercel environment the board runs in: `production`, `preview`, or a
- * custom environment's name. `VERCEL_TARGET_ENV` names custom environments,
- * where `VERCEL_ENV` says `preview`. Null outside Vercel, where only people
- * get in without a grant.
- */
-const boardEnvironment = (): string | null => process.env.VERCEL_TARGET_ENV || process.env.VERCEL_ENV || null
-
-/**
- * What a principal's ID still says, for one stored before the board kept
- * claims: a deployment's project ID and environment. A workflow's ID names
- * neither its repository nor its run, so it says nothing, and a grant that
- * needs more than the ID no longer matches.
- */
-function factsFromId(id: string): TokenFacts | null {
-  const deployment = id.match(/^vercel:project:([^:]+):([^:]+)$/)
-  return deployment ? { issuer: 'vercel', iss: '', claims: { project_id: deployment[1]!, environment: deployment[2]! } } : null
-}
-
-/** What board() knows that verifying a request needs: its own Vercel project, and the OIDC issuers its grants trust. */
+/** What board() knows that verifying a request needs: the OIDC issuers its grants trust. */
 export type AuthenticateContext = {
-  /** The board's own Vercel project and team: its people's development tokens are for it. */
-  project(): Promise<{ id: string | null; teamId: string | null }>
-  /** OIDC issuers past Vercel's and GitHub's whose tokens may be trusted: the ones grants name. */
+  /** OIDC issuers past GitHub's whose tokens may be trusted: the ones grants name. */
   issuers: readonly string[]
 }
 
@@ -602,7 +499,7 @@ export type Authenticate = (
 
 /** What a host's own verifier returns: a principal in the board's ID scheme. */
 export type HostPrincipal = {
-  /** `vercel:user:<id>`, `vercel:project:<id>:<env>`, …: records keep their shape. */
+  /** `<scheme>:<kind>:<id>`, like `acme:user:ada`: records keep their shape. */
   id: string
   kind: PrincipalKind
   /**
@@ -651,7 +548,7 @@ export function hostPrincipal(value: HostPrincipal): Principal {
   }
   if (typeof value !== 'object' || value === null) fail('not an object')
   if (typeof value.id !== 'string' || !PRINCIPAL_ID.test(value.id) || value.id.startsWith('board:'))
-    fail(`id must look like \`vercel:user:<id>\`, got ${JSON.stringify(value.id)}`)
+    fail(`id must look like \`acme:user:<id>\`, got ${JSON.stringify(value.id)}`)
   if (!KINDS.includes(value.kind)) fail(`kind must be one of ${KINDS.join(', ')}`)
   if (typeof value.handle !== 'string' || !/^\S{1,64}$/.test(value.handle)) fail('handle must be 1-64 characters, no spaces')
   const expiresAt = value.expiresAt ?? null

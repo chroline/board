@@ -16,20 +16,18 @@ export type LinearEvent = z.infer<typeof LinearEvent>
 
 export type LinearOptions = {
   /**
-   * A Vercel Connect connector (`'linear/acme'`) holding a Linear app's token: board builds the
-   * Chat SDK adapter from it. Or your own adapter from `createLinearAdapter`, in its default
-   * `comments` mode, with the app's own token: the adapter skips what its token's user writes.
+   * Your adapter from `createLinearAdapter`, in its default `comments` mode, with the app's own
+   * token: the adapter skips what its token's user writes.
    */
-  adapter: Adapter | string
+  adapter: Adapter
 }
 
 /**
- * Syncs Linear with the board: `app` is a Vercel Connect connector (`'linear/acme'`) or the
- * options, and `sync` is what each event does, both ways, like `teams({ ENG: 'dev' })`. Each
- * issue is a thread: its comments are replies, and a board root in a mirrored team opens an issue.
+ * Syncs Linear with the board: `app` is the options, and `sync` is what each event does, both
+ * ways, like `teams({ ENG: 'dev' })`. Each issue is a thread: its comments are replies, and a board root in a mirrored team opens an issue.
  */
-export function linear(app: string | LinearOptions, sync: SyncFn<LinearEvent>): LinearProvider {
-  return new LinearProvider(typeof app === 'string' ? { adapter: app } : app, sync)
+export function linear(app: LinearOptions, sync: SyncFn<LinearEvent>): LinearProvider {
+  return new LinearProvider(app, sync)
 }
 
 /**
@@ -107,7 +105,7 @@ function propertiesOf(data: IssueData): { labels: Record<string, string>; unset:
 }
 type LinearRaw = { kind?: string; comment?: { url?: string; issueId?: string; parentId?: string; id?: string; body?: string; user?: { avatarUrl?: string } } }
 
-/** The adapter's own parsing, and its client for a Connect token outside a webhook. */
+/** The adapter's own parsing, and its client for a token it fetches (`accessToken` as a function) outside a webhook. */
 type LinearAdapter = Adapter & {
   linearClient: LinearClient
   defaultBotUserId: string | null
@@ -214,7 +212,6 @@ export class LinearProvider extends ChatSyncProvider<LinearEvent> {
   private readonly teamIds = new Map<string, string>()
 
   constructor(given: LinearOptions, sync: SyncFn<LinearEvent>) {
-    if (typeof given.adapter === 'string') throw new Error(`Vercel Connect isn't in this fork. Pass a Linear adapter, not ${given.adapter}.`)
     const adapter = given.adapter as unknown as LinearAdapter
     super({
       platform: 'linear',
@@ -318,7 +315,7 @@ export class LinearProvider extends ChatSyncProvider<LinearEvent> {
   }
 
   /**
-   * Runs a Linear API call. A Connect token lives in the adapter's request context, which only a
+   * Runs a Linear API call. A token the adapter fetches lives in its request context, which only a
    * webhook sets up: anything else (a delivery, a root fetched on a later pull) asks for one here.
    */
   private async api<T>(fn: () => Promise<T>): Promise<T> {

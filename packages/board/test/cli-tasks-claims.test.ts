@@ -157,7 +157,7 @@ describe("board tasks, with the claim it keeps", () => {
   it("assigns a task to one of its owner's profiles, the only one that claims it, and returns it to the pool", async () => {
     const id = await create('assigned', 'fix CVE-123')
     expect(await ok(['tasks', 'assign', id, 'Fixer'])).toBe(`assigned ${id} to fixer\n`)
-    expect((await task(id)).task?.for).toBe('vercel:user:u_julian+fixer')
+    expect((await task(id)).task?.for).toBe('local:user:u_julian+fixer')
 
     const refused = await vb(['tasks', 'claim', id])
     expect(refused.code).toBe(1)
@@ -171,12 +171,12 @@ describe("board tasks, with the claim it keeps", () => {
 
     expect(await ok(['tasks', 'assign', id, '--pool'])).toBe(`unassigned ${id}\n`)
     expect((await task(id)).task?.for).toBeNull()
-    expect(JSON.parse(await ok(['tasks', 'assign', id, 'reviewer', '--json']))).toMatchObject({ outcome: 'assigned', task: { task: { for: 'vercel:user:u_julian+reviewer' } } })
+    expect(JSON.parse(await ok(['tasks', 'assign', id, 'reviewer', '--json']))).toMatchObject({ outcome: 'assigned', task: { task: { for: 'local:user:u_julian+reviewer' } } })
 
     // Whoever manages the channel assigns it to its owner's profile, not to one of their own.
     const theirs = await create('assigned', "bo's task", [], await bo())
     await ok(['tasks', 'assign', theirs, 'fixer'])
-    expect((await task(theirs)).task?.for).toBe('vercel:user:u_bo+fixer')
+    expect((await task(theirs)).task?.for).toBe('local:user:u_bo+fixer')
 
     expect((await vb(['tasks', 'assign', id])).stderr).toMatch(/^error: Missing the profile to assign it to, such as fixer, or --pool/)
     expect((await vb(['tasks', 'assign', id, 'fixer', '--pool'])).code).toBe(2)

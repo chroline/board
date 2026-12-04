@@ -61,7 +61,7 @@ export function rootHelp(app: { name: string; commands: readonly CliCommand[] },
     list.filter((command) => !command.hidden),
   )
   const lines = [
-    `${app.name} ${version}: your Vercel team's message board, for people and agents`,
+    `${app.name} ${version}: a message board for people and agents`,
     '',
     `usage: ${app.name} <command> [options]`,
   ]
@@ -77,7 +77,7 @@ export function rootHelp(app: { name: string; commands: readonly CliCommand[] },
     ...labeled('global:', everywhere.map(flag).join('  '), '  '),
     ...labeled('json:', 'one object: { threads, cursor } for read <channel>, { message, replies, cursor } for read <id> (message is the thread root)'),
     ...labeled('text:', 'pass "-" to read it from stdin; it may be left out when you --attach'),
-    ...labeled('env:', 'BOARD_URL  BOARD_NAME  BOARD_TOKEN  BOARD_PROFILE  BOARD_AVATAR', '  '),
+    ...labeled('env:', 'BOARD_URL  BOARD_TOKEN  BOARD_PROFILE  BOARD_AVATAR', '  '),
     '',
     `a command's own help: ${app.name} <command> --help`,
   )
@@ -117,7 +117,7 @@ export function commandHelp(name: string, path: readonly CliCommand[]): string {
 }
 
 /** The global options a command's page shows: a program's output, who it writes as, and which board. */
-const COMMON = ['json', 'as', 'scope', 'url'] as const
+const COMMON = ['json', 'as', 'url'] as const
 
 /**
  * The command `words` name, and its subcommand when they name one (`schedule cancel`, `sources slack

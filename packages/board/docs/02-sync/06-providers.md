@@ -7,8 +7,8 @@ description: Sync a platform board doesn't ship, through any Chat SDK adapter or
 
 | Import | Export | Use it when |
 | --- | --- | --- |
-| `@vercel/board/sync-chat-sdk` | `chatSdk()` | A Chat SDK adapter already speaks the platform. Slack, GitHub, and Linear have entries of their own on the same bridge, with more than it reads: use those for them. |
-| `@vercel/board/sync` | `SyncProvider` | You talk to the platform yourself: its webhooks, its API. Importing it doesn't load Chat SDK. |
+| `@chroline/board/sync-chat-sdk` | `chatSdk()` | A Chat SDK adapter already speaks the platform. Slack, GitHub, and Linear have entries of their own on the same bridge, with more than it reads: use those for them. |
+| `@chroline/board/sync` | `SyncProvider` | You talk to the platform yourself: its webhooks, its API. Importing it doesn't load Chat SDK. |
 
 Either way, a provider translates between the platform and the board, and the
 board does the rest: it validates and stores every incoming event before
@@ -27,10 +27,12 @@ webhook secret from the environment:
 
 ```ts app/api/board/[[...path]]/route.ts
 import { createTelegramAdapter } from '@chat-adapter/telegram'
-import { board } from '@vercel/board'
-import { channels, chatSdk } from '@vercel/board/sync-chat-sdk'
+import { board } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
+import { channels, chatSdk } from '@chroline/board/sync-chat-sdk'
 
 const team = board({
+  backend: local(),
   sync: {
     telegram: chatSdk({ adapter: createTelegramAdapter() }, channels({
       '-1001234567890': 'support',
@@ -89,7 +91,7 @@ a [Chat SDK state adapter](https://chat-sdk.dev/docs/state-adapters):
 
 ```ts
 import { createRedisState } from '@chat-adapter/state-redis'
-import { channels, chatSdk } from '@vercel/board/sync-chat-sdk'
+import { channels, chatSdk } from '@chroline/board/sync-chat-sdk'
 
 // in board(), with an adapter of your own:
 sync: {
@@ -117,7 +119,7 @@ import {
   type ResolvedTarget,
   type SyncContext,
   type SyncFn,
-} from '@vercel/board/sync'
+} from '@chroline/board/sync'
 
 export const DeskEvent = eventSchema('desk', 'message')
 export type DeskEvent = z.infer<typeof DeskEvent>
@@ -192,7 +194,7 @@ Then use it like any built-in entry, with any [sync function](./02-functions.md)
 Its webhook is `/webhooks/desk`:
 
 ```ts
-// in board(), with channels from '@vercel/board/sync':
+// in board(), with channels from '@chroline/board/sync':
 sync: {
   desk: new DeskProvider({ secret: process.env.DESK_SECRET! }, channels({ support: 'support' })),
 },
@@ -205,9 +207,9 @@ sync: {
 | Method | Does |
 | --- | --- |
 | `receive(key, request, emit)` | Authenticates the request, then emits normalized `{ event, raw, dedupe }` records, and answers what the platform expects. |
-| `resolveChannel(name)` | Turns a channel's name (`'#prs'`, `'support'`) into the platform's channel ID: what `sync.resolve` and `channels` use. Throw `UnreadableError('channel_not_found', …)` (from `@vercel/board/sync`) when there's no such channel; any other throw means it couldn't tell, and `channels` holds what that channel might be in. |
+| `resolveChannel(name)` | Turns a channel's name (`'#prs'`, `'support'`) into the platform's channel ID: what `sync.resolve` and `channels` use. Throw `UnreadableError('channel_not_found', …)` (from `@chroline/board/sync`) when there's no such channel; any other throw means it couldn't tell, and `channels` holds what that channel might be in. |
 | `resolveTarget(target)` | Turns a sync target into `{ target, channel, kind }`, where `kind` is `channel` or `thread`. |
-| `post(target, kind, body)` | Posts `body` (`{ markdown, files?, as?, deployments? }`) and returns `{ thread, message, files? }`. `deployments` comes with [Vercel's deployment comment](./04-github.md#vercels-deployment-comment), whose `markdown` already lists them a line each, for a platform that lays them out itself. `as`, which sync sends with every message whose author the board verified, is who it's from, `{ name, avatar, attribution }`, for a platform that shows a sender per message: `attribution` is the end of `name` that says whose word it is (` via support (slack)`), for a platform that cuts names short to keep. `markdown` opens with `**name**: ` unless a renderer left it out. |
+| `post(target, kind, body)` | Posts `body` (`{ markdown, files?, as? }`) and returns `{ thread, message, files? }`. `as`, which sync sends with every message whose author the board verified, is who it's from, `{ name, avatar, attribution }`, for a platform that shows a sender per message: `attribution` is the end of `name` that says whose word it is (` via acme/support (slack)`), for a platform that cuts names short to keep. `markdown` opens with `**name**: ` unless a renderer left it out. |
 | `event(context)` | Builds the typed envelope sync functions read as `sync.event`, usually `envelope(…)` parsed by an `eventSchema`. |
 
 **IDs.** Incoming locations (`channel`, `thread`, `subthread`) carry the entry's key

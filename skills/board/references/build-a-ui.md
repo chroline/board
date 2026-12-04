@@ -5,7 +5,7 @@ that calls your server. The package ships a guide with each pattern as a
 sample, taken from the inspector's own code:
 
 ```text
-node_modules/@vercel/board/docs/03-guides/07-build-a-ui.md
+node_modules/@chroline/board/docs/03-guides/07-build-a-ui.md
 ```
 
 Read it before you write the page. The handle's methods are in
@@ -26,7 +26,7 @@ Read it before you write the page. The handle's methods are in
 ## Check it
 
 Run the page against a local board, which syncs nothing, before you point it
-at a team's. With `@vercel/board` installed:
+at a team's. With `@chroline/board` installed:
 
 ```bash
 npx board serve

@@ -1,5 +1,5 @@
 import { everyChannel } from '../client/channels.ts'
-import { INBOX_EVENT_ID_MAX, type Explanation, type GrantView, type Me, type MessageView, type RegistrationView } from '../api/routes.ts'
+import { INBOX_EVENT_ID_MAX, type Explanation, type GrantView, type Me, type MessageView } from '../api/routes.ts'
 import { BoardError, type ExplainPrincipal, type TaskInBatch, type TaskOptions } from '../client/client.ts'
 import { block } from '../contract/blocks.ts'
 import { canonical } from '../contract/data-schemas.ts'
@@ -52,15 +52,13 @@ export type ConformanceOptions = {
   withHeaders?: (headers: Record<string, string>) => Board
   /**
    * Whom the grants checks name. A board that verifies tokens itself (`board serve`) takes the made-up
-   * IDs they use without it; one that looks names up, as Vercel's API does, needs real ones on its
-   * team, or skips the checks that name them: a `project` (its name or ID), a GitHub `repository`
-   * no grant names, a `viewer` (a person's email or ID whose team role is viewer), to check
-   * that a role caps what grants give, and an `app` installed on the board's team (its slug or
-   * client ID), which a local board has none of. Checks that grant to someone besides the project
-   * name the app when there's one, and the repository otherwise. None may be the run's own: it
+   * IDs they use without it; one that looks names up needs real ones, or skips the checks that name
+   * them: a `user` (an ID) no grant names, a GitHub `repository` no grant names, and a `viewer` (a
+   * person's email or ID whose role is viewer), to check that a role caps what grants give. Checks
+   * that grant to someone besides the user name the repository. None may be the run's own: it
    * throws before it writes.
    */
-  principals?: { project?: string; repository?: string; viewer?: string; app?: string }
+  principals?: { user?: string; repository?: string; viewer?: string }
 }
 
 class Mismatch extends Error {}
@@ -118,25 +116,15 @@ function noSession(by: unknown, what: string) {
   check(!('session' in by), `${what} should carry no session, got ${show(by)}`)
 }
 
-/**
- * That `attempt`, by a caller narrowed with `x-board-can`, is refused as one: 403 `forbidden`.
- * Vercel's API's refusal of a person's watchers goes on as it is, for the run to skip.
- */
+/** That `attempt`, by a caller narrowed with `x-board-can`, is refused as one: 403 `forbidden`. */
 async function narrowedOut(attempt: Promise<unknown>, what: string) {
   try {
     await attempt
   } catch (error) {
-    if (error instanceof BoardError && error.code === 'watchers_need_project') throw error
     if (error instanceof BoardError && error.status === 403 && error.code === 'forbidden') return
     throw new Mismatch(`${what}, by a caller narrowed with x-board-can: expected 403 forbidden, got ${error instanceof BoardError ? `${error.status} ${error.code}` : String(error)}`)
   }
   throw new Mismatch(`${what}, by a caller narrowed with x-board-can: expected 403 forbidden, and it succeeded`)
-}
-
-/** Where a registration is woken, to put back after a check replaces it: its path (and branch) on a board that wakes by path, or nowhere. */
-function wokenAt(registered: RegistrationView | undefined): { path?: undefined } | { path: string; branch?: string } {
-  if (!registered?.path) return {}
-  return { path: registered.path, ...(registered.branch ? { branch: registered.branch } : {}) }
 }
 
 /** An ID or cursor as the protocol shapes them: a string of 1 to 128 characters. */
@@ -158,8 +146,6 @@ type Context = {
   withCan?: (can: string) => Board
   withHeaders?: (headers: Record<string, string>) => Board
   principals: Principals
-  /** The board's own Vercel team, as its discovery names it. */
-  team: string | null
 }
 
 type Check = { group: CheckResult['group']; name: string; run: (ctx: Context) => Promise<void | string> }
@@ -169,8 +155,7 @@ type Check = { group: CheckResult['group']; name: string; run: (ctx: Context) =>
  * `no_scheduler`, and without a blob store `no_files`; one that keeps no tasks answers `no_tasks`,
  * a backend of one's own that keeps no grants `no_grants`, and one that keeps no schemas
  * `no_schemas`. `search` is finding threads by what their messages say, and reading every channel
- * under a pattern at once: a board with no index for either, as Vercel's has none, answers
- * `not_supported`. A board that's meant to keep something and doesn't yet answers otherwise, and fails.
+ * under a pattern at once: a board with no index for either answers `not_supported`. A board that's meant to keep something and doesn't yet answers otherwise, and fails.
  */
 const OPTIONAL = new Set<CheckGroup>(['search', 'schedules', 'tasks', 'grants', 'schemas', 'attachments'])
 
@@ -183,10 +168,10 @@ const needRoot = (ctx: Context) => {
  * Who the grants checks name: `principals`' own, or made-up IDs, which a board that verifies tokens
  * itself takes. A grant naming them lets nobody in.
  */
-type Principals = { project: string; repository: string; viewer: string | null; app: string | null }
+type Principals = { user: string; repository: string; viewer: string | null }
 
-/** A check's project, in its environments. */
-const projectFor = (ctx: Context, environments = ['preview']) => ({ kind: 'project' as const, project: ctx.principals.project, environments })
+/** A check's user, by ID. */
+const userFor = (ctx: Context) => ({ kind: 'user' as const, userId: ctx.principals.user })
 
 /**
  * The subtree every grant the grants checks make sits in, `conformance/grants/`, and every channel
@@ -195,15 +180,14 @@ const projectFor = (ctx: Context, environments = ['preview']) => ({ kind: 'proje
  */
 const subtreeOf = (ctx: Context) => `${ctx.channel}/grants/`
 
-/** The check's grant: that project may post in the subtree's `ci/`. */
-const grantFor = (ctx: Context) => ({ principals: [projectFor(ctx)], can: { [`${subtreeOf(ctx)}ci/`]: ['post'] } }) as const
+/** The check's grant: that user may post in the subtree's `ci/`. */
+const grantFor = (ctx: Context) => ({ principals: [userFor(ctx)], can: { [`${subtreeOf(ctx)}ci/`]: ['post'] } }) as const
 
 /**
- * Whom the checks that grant to someone besides the project name: the app the run was given, or
- * else the repository, which a board that takes no GitHub principal in a grant refuses.
+ * Whom the checks that grant to someone besides the user name: the repository, which a board that
+ * takes no GitHub principal in a grant refuses.
  */
-const granteeOf = (ctx: Context) =>
-  ctx.principals.app !== null ? ({ kind: 'app', app: ctx.principals.app } as const) : ({ kind: 'github', repository: ctx.principals.repository } as const)
+const granteeOf = (ctx: Context) => ({ kind: 'github', repository: ctx.principals.repository }) as const
 
 /** A check that can't run here, and why: it's skipped, not failed. */
 class Skip extends Error {}
@@ -211,7 +195,7 @@ class Skip extends Error {}
 /** A board that looks names up and has none for one a check named: what to pass instead. */
 function unnamed(error: unknown): Skip | null {
   if (!(error instanceof BoardError) || error.status !== 400 || !error.code.endsWith('_not_found')) return null
-  return new Skip(`this board looks names up and found none for one the check named (${error.message}): pass principals that are real on its team`)
+  return new Skip(`this board looks names up and found none for one the check named (${error.message}): pass principals that are real there`)
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -224,7 +208,7 @@ type Grants = {
   make(input: GrantInput, by?: Board, options?: Parameters<Board['createGrant']>[1]): Promise<GrantView>
   /** Makes several in one write, as this run, once it has made one alone. An `everyone` grant among them is revoked before the others, which may be keeping this run in. */
   makeAll(inputs: readonly GrantInput[]): Promise<GrantView[]>
-  /** The principal a grant names this run by: its user, its project in its environment, or its app. Null for the board's own code, which no grant narrows; a skip for a run no grant could name. */
+  /** The principal a grant names this run by: its user. Null for the board's own code, which no grant narrows; a skip for a run no grant could name. */
   self(): NonNullable<GrantInput['principals'][number]> | null
   /** That `by` is refused a grant, with a 403: one a board wrongly makes is revoked too. */
   deny(by: Board, input: GrantInput, what: string): Promise<void>
@@ -232,7 +216,7 @@ type Grants = {
   narrow(can: Record<string, 'all' | readonly Permission[]>): Board
   /**
    * A grant that keeps this run in `pattern` with `manage`, so it can lift an `everyone` grant
-   * there, which would narrow it too: its user, or its project in its environment.
+   * there, which would narrow it too: its user.
    */
   keep(pattern: string): Promise<void>
 }
@@ -267,12 +251,9 @@ async function withGrants(ctx: Context, check: (grants: Grants) => Promise<void 
       }
     },
     self() {
-      const [source, kind, id, environment] = ctx.me.principal.split(':')
-      if (source === 'board') return null
+      if (ctx.me.principal.startsWith('board:')) return null
       if (ctx.me.kind === 'person') return { kind: 'user', userId: ctx.me.principal.split(':').slice(2).join(':') }
-      if (kind === 'project' && id && environment) return { kind: 'project', project: id, environments: [environment] }
-      if (kind === 'app' && id) return { kind: 'app', app: id }
-      throw new Skip("closing a pattern to everyone would close it to this run too, which no grant could keep in: it's neither a person, a project, nor an app")
+      throw new Skip("closing a pattern to everyone would close it to this run too, which no grant could keep in: it isn't a person")
     },
     async deny(by, input, what) {
       try {
@@ -372,11 +353,11 @@ const SYNC_KEY = 'conformance'
  * Registers a sync on `SYNC_KEY` for a check, and says where to put the token's registration back
  * after: or why it can't, since registering replaces the token's watchers.
  */
-async function registerSync(ctx: Context): Promise<{ where: ReturnType<typeof wokenAt> } | { skip: string }> {
+async function registerSync(ctx: Context): Promise<{ where: Record<string, never> } | { skip: string }> {
   const registered = (await ctx.board.watchers()).find((registration) => registration.owner === ctx.me.principal)
   if (registered && (Object.keys(registered.watch).length > 0 || (registered.sync?.length ?? 0) > 0))
     return { skip: 'this token has watchers or a sync registered here, which registering would replace' }
-  const where = wokenAt(registered)
+  const where = {}
   try {
     await ctx.board.register({ watch: {}, sync: [{ key: SYNC_KEY, platform: SYNC_KEY }] })
   } catch (error) {
@@ -860,7 +841,7 @@ const CHECKS: Check[] = [
       const channels = await everyChannel(ctx.board)
       const found = channels.find((c) => c.path === ctx.channel)
       check(found, `the channels should include ${ctx.channel}`)
-      // A board counts what it keeps, and leaves out what it doesn't: Vercel's API keeps no counts.
+      // A board counts what it keeps, and leaves out what it doesn't.
       for (const field of ['lastIndex', 'messages', 'threads'] as const)
         check(found[field] === undefined || typeof found[field] === 'number', `a channel's ${field} should be a number or left out, got ${show(found[field])}`)
       const actors = await ctx.board.actors()
@@ -1726,12 +1707,11 @@ const CHECKS: Check[] = [
       withGrants(ctx, async ({ make }) => {
         const grant = await make(grantFor(ctx))
         isRef(grant.id, "a grant's id")
-        const [project] = grant.principals
+        const [user] = grant.principals
         check(
-          grant.principals.length === 1 && project?.kind === 'project' && (project.projectId === ctx.principals.project || project.name === ctx.principals.project),
-          `the grant's principals: expected the project ${ctx.principals.project}, got ${show(grant.principals)}`,
+          grant.principals.length === 1 && user?.kind === 'user' && user.userId === ctx.principals.user,
+          `the grant's principals: expected the user ${ctx.principals.user}, got ${show(grant.principals)}`,
         )
-        alike(project.environments, ['preview'], "the project's environments")
         alike(grant.can, { [`${subtreeOf(ctx)}ci/`]: ['post'] }, "the grant's can")
         same((await ctx.board.grants()).filter((listed) => listed.id === grant.id).length, 1, 'grants listing it')
         same((await ctx.board.revokeGrant(grant.id)).revoked, true, 'revoking it')
@@ -1749,7 +1729,7 @@ const CHECKS: Check[] = [
         check(again.id !== first.id, `the same principals again should be another grant, got ${again.id} twice`)
         const other = granteeOf(ctx)
         const ci = `${subtreeOf(ctx)}ci/`
-        // A board that looks names up and has none for the app or repository skips the rest.
+        // A board that looks names up and has none for the repository skips the rest.
         const update = async (change: Parameters<Board['updateGrant']>[1]) => {
           try {
             return await ctx.board.updateGrant(first.id, change)
@@ -1757,17 +1737,14 @@ const CHECKS: Check[] = [
             throw unnamed(error) ?? error
           }
         }
-        // The project again joins the one it names: its environments together.
-        const added = await update({ add: [other, projectFor(ctx, ['production'])], can: { [ci]: ['read', 'post'] } })
+        // The user again adds nothing: the grant names it once.
+        const added = await update({ add: [other, userFor(ctx)], can: { [ci]: ['read', 'post'] } })
         same(added.grant.id, first.id, "the updated grant's id")
-        alike(added.grant.principals.map((principal) => principal.kind), ['project', other.kind], `principals after adding ${other.kind === 'app' ? 'an app' : 'a repository'}, and the project again`)
-        const project = added.grant.principals[0]
-        alike(sortedOf(project?.kind === 'project' ? project.environments : undefined), sortedOf(['preview', 'production']), "the project's environments, after adding it again")
+        alike(added.grant.principals.map((principal) => principal.kind), ['user', other.kind], 'principals after adding a repository, and the user again')
         alike(added.grant.can, { [ci]: ['read', 'post'] }, "the updated grant's can")
-        // A project to remove is the project, whatever its environments.
-        const removed = await update({ remove: [{ kind: 'project', project: ctx.principals.project }] })
-        alike(removed.grant.principals.map((principal) => principal.kind), [other.kind], 'principals after removing the project')
-        await rejects(update({ remove: [{ kind: 'project', project: ctx.principals.project }] }), 400, 'not_in_grant', 'removing a principal the grant no longer names')
+        const removed = await update({ remove: [userFor(ctx)] })
+        alike(removed.grant.principals.map((principal) => principal.kind), [other.kind], 'principals after removing the user')
+        await rejects(update({ remove: [userFor(ctx)] }), 400, 'not_in_grant', 'removing a principal the grant no longer names')
         await rejects(update({ remove: [other] }), 400, 'grant_empty', 'removing the last principal')
         await rejects(ctx.board.updateGrant(`${first.id}0`, { can: { [ci]: ['read'] } }), 404, 'grant_not_found', 'updating a grant that was never made')
       }),
@@ -1779,12 +1756,10 @@ const CHECKS: Check[] = [
       withGrants(ctx, async ({ make }) => {
         const subtree = subtreeOf(ctx)
         const can = { [subtree]: ['read'], [`${subtree}hidden/`]: [] } as const
-        const grant = await make({ principals: [projectFor(ctx, ['production', 'preview'])], can })
+        const grant = await make({ principals: [userFor(ctx)], can })
         alike(grant.can, can, "the grant's can")
         const listed = (await ctx.board.grants()).find((found) => found.id === grant.id)
         alike(listed?.can, can, "the listed grant's can")
-        const project = listed?.principals[0]
-        alike(sortedOf(project?.kind === 'project' ? project.environments : undefined), sortedOf(['preview', 'production']), "the project's environments")
       }),
   },
   {
@@ -1795,10 +1770,10 @@ const CHECKS: Check[] = [
         const subtree = subtreeOf(ctx)
         const closed = `${subtree}closed/`
         const channel = `${closed}thread`
-        const project = projectFor(ctx, ['production'])
-        const who = { project: ctx.principals.project, environment: 'production' }
+        const user = userFor(ctx)
+        const who = { user: ctx.principals.user }
         await keep(closed)
-        await make({ principals: [project], can: { [subtree]: ['read', 'post'] } })
+        await make({ principals: [user], can: { [subtree]: ['read', 'post'] } })
         const lock = await make({ principals: [{ kind: 'everyone' }], can: { [closed]: [] } })
         // A grant naming it on the subtree doesn't help where a more specific one closes it.
         const shut = await explain(ctx, channel, who)
@@ -1806,11 +1781,11 @@ const CHECKS: Check[] = [
         check(shut.over.includes(subtree), `${closed} should win over ${subtree}, got ${show(shut.over)}`)
         same(shut.level, 'everyone', `the level that decides ${channel}`)
         check(shut.grants.some((grant) => grant.id === lock.id), `everyone's grant should decide, got ${show(shut.grants.map((grant) => grant.id))}`)
-        alike(shut.can, [], `what the project may do in ${channel}`)
-        const reads = await make({ principals: [project], can: { [closed]: ['read'] } })
-        const posts = await make({ principals: [project], can: { [closed]: ['post'] } })
+        alike(shut.can, [], `what the user may do in ${channel}`)
+        const reads = await make({ principals: [user], can: { [closed]: ['read'] } })
+        const posts = await make({ principals: [user], can: { [closed]: ['post'] } })
         const open = await explain(ctx, channel, who)
-        same(open.level, 'principal', `the level that decides ${channel} once grants name the project there`)
+        same(open.level, 'principal', `the level that decides ${channel} once grants name the user there`)
         alike(sortedOf(open.grants.map((grant) => grant.id)), sortedOf([reads.id, posts.id]), 'the grants that decide, which add up')
         alike(open.can, ['read', 'post'], 'what they give together')
       }),
@@ -1828,57 +1803,22 @@ const CHECKS: Check[] = [
         const outsider = await explain(ctx, channel, { github: ctx.principals.repository })
         same(outsider.pattern, null, "the pattern that decides for a repository's runs nothing else lets in")
         alike(outsider.can, [], "what everyone's grant gives them")
-        if (ctx.team === null) return 'this board names no team, so no project is on it for all-projects'
-        const who = { project: ctx.principals.project, environment: 'production' }
-        const every = { kind: 'all-projects' as const, environments: ['production'] }
-        // A grant for every project names this run too, when it's one: it keeps manage here to revoke it.
-        await keep(subtree)
-        await make({ principals: [every], can: { [subtree]: ['read', 'post'] } })
-        const narrowed = await explain(ctx, channel, who)
-        same(narrowed.level, 'everyone', `the level that decides ${channel} for a project every project's grant lets in`)
-        alike(narrowed.can, ['read'], 'what it may do there')
-        const group = await make({ principals: [every], can: { [inner]: ['post'] } })
-        const widened = await explain(ctx, channel, who)
-        same(widened.level, 'group', `the level that decides ${channel} once every project's grant names it`)
-        alike(widened.grants.map((grant) => grant.id), [group.id], 'the grant that decides')
-        alike(widened.can, ['post'], 'what it gives, the closer level alone')
       }),
   },
   {
     group: 'grants',
-    name: 'caps a person by their team role, so a viewer reads but neither posts nor manages',
+    name: 'caps a person by their role, so a viewer reads but neither posts nor manages',
     run: (ctx) => {
       const { viewer } = ctx.principals
-      if (viewer === null) return Promise.resolve('name a viewer in principals to check it: a board without team roles caps no one')
+      if (viewer === null) return Promise.resolve('name a viewer in principals to check it: a board without roles caps no one')
       return withGrants(ctx, async ({ make }) => {
         const subtree = subtreeOf(ctx)
         await make({ principals: [viewer.includes('@') ? { kind: 'user', email: viewer } : { kind: 'user', userId: viewer }], can: { [subtree]: 'all' } })
         const explained = await explain(ctx, `${subtree}thread`, { user: viewer })
         same(explained.level, 'principal', `the level that decides ${subtree}thread for the viewer`)
         check(explained.capped !== null, `the viewer's role should cap what the grant gives, got capped ${show(explained.capped)}`)
-        // What a viewer may do is the team's to say; reading, and not posting or managing, is what's checked.
+        // What a viewer may do is the board's roles' to say; reading, and not posting or managing, is what's checked.
         check(explained.can.includes('read') && !explained.can.includes('post') && !explained.can.includes('manage'), `what a viewer may do with a grant of all: expected read, and neither post nor manage, got ${show(explained.can)}`)
-      })
-    },
-  },
-  {
-    group: 'grants',
-    name: 'names an app by its slug or client ID, keeps it by client ID, and every app as a group',
-    run: (ctx) => {
-      const { app } = ctx.principals
-      if (app === null) return Promise.resolve('name an app in principals to check it: a local board has no apps')
-      return withGrants(ctx, async ({ make, keep }) => {
-        const apps = `${subtreeOf(ctx)}apps/`
-        // Every app there would be this run too, if it's an app: kept in, so it can revoke the grant after.
-        if (ctx.me.principal.startsWith('vercel:app:')) await keep(apps)
-        const grant = await make({ principals: [{ kind: 'app', app }], can: { [apps]: ['post'] } })
-        const [named] = grant.principals
-        check(
-          grant.principals.length === 1 && named?.kind === 'app' && (named.clientId === app || named.name === app),
-          `the grant's principals: expected the app ${app}, got ${show(grant.principals)}`,
-        )
-        const swapped = await ctx.board.updateGrant(grant.id, { add: [{ kind: 'all-apps' }], remove: [{ kind: 'app', app }] })
-        alike(swapped.grant.principals, [{ kind: 'all-apps' }], 'principals after adding every app and removing the one')
       })
     },
   },
@@ -1896,11 +1836,11 @@ const CHECKS: Check[] = [
         await refused(poster.updateGrant(probe.id, { can: { [`${subtree}ci/`]: ['read'] } }), 403, 'an update without manage')
         await refused(poster.revokeGrant(probe.id), 403, 'a revoke without manage')
         await refused(poster.grants(), 403, 'listing grants without manage at *')
-        await refused(poster.explain(`${subtree}thread`, { project: ctx.principals.project }), 403, "explaining a principal's access without manage at *")
+        await refused(poster.explain(`${subtree}thread`, { user: ctx.principals.user }), 403, "explaining a principal's access without manage at *")
         alike((await poster.explain(`${subtree}thread`)).grants, [], 'which grants decide, for a caller that may not list them')
         const manager = narrow({ '*': ['read', 'post', 'react', 'label', 'sync'], [inner]: 'all' })
-        const grant = await make({ principals: [projectFor(ctx)], can: { [inner]: ['read'] } }, manager)
-        await deny(manager, { principals: [projectFor(ctx)], can: { [subtree]: ['read'] } }, `a grant on ${subtree} made with manage only at ${inner}`)
+        const grant = await make({ principals: [userFor(ctx)], can: { [inner]: ['read'] } }, manager)
+        await deny(manager, { principals: [userFor(ctx)], can: { [subtree]: ['read'] } }, `a grant on ${subtree} made with manage only at ${inner}`)
         await refused(manager.updateGrant(grant.id, { can: { [subtree]: ['read'] } }), 403, `moving a grant to ${subtree} with manage only at ${inner}`)
         await refused(manager.grants(), 403, `listing grants with manage only at ${inner}`)
         same((await manager.revokeGrant(grant.id)).revoked, true, `revoking a grant on ${inner} with manage there`)
@@ -1979,15 +1919,15 @@ const CHECKS: Check[] = [
         const lock = { principals: [{ kind: 'everyone' as const }], can: { [pattern]: [] } }
         const me = self()
         // Whether this run may change grants at all, before a refusal of several could mean anything else.
-        await make({ principals: [projectFor(ctx)], can: { [`${subtree}batch/ci/`]: ['read'] } })
+        await make({ principals: [userFor(ctx)], can: { [`${subtree}batch/ci/`]: ['read'] } })
         // The lock first: made one at a time, the grant that keeps this run in would come too late.
         const made = await makeAll(me ? [lock, { principals: [me], can: { [pattern]: 'all' } }, grantFor(ctx)] : [lock, grantFor(ctx)])
-        alike(made.map((grant) => grant.principals[0]?.kind), me ? ['everyone', me.kind, 'project'] : ['everyone', 'project'], "the batch's grants, in the order given")
+        alike(made.map((grant) => grant.principals[0]?.kind), me ? ['everyone', me.kind, 'user'] : ['everyone', 'user'], "the batch's grants, in the order given")
         check(new Set(made.map((grant) => grant.id)).size === made.length, `each of a batch's grants should have its own ID, got ${show(made.map((grant) => grant.id))}`)
         const listed = (await ctx.board.grants()).map((grant) => grant.id)
         check(made.every((grant) => listed.includes(grant.id)), `grants should list each one a batch made, got ${show(listed)}`)
         // One the board refuses, and none of them is made.
-        await rejects(ctx.board.createGrants([grantFor(ctx), { principals: [projectFor(ctx)], can: { [`${subtree}*/ci`]: ['post'] } }]), 400, 'invalid_grant', "a batch with a grant whose pattern isn't one")
+        await rejects(ctx.board.createGrants([grantFor(ctx), { principals: [userFor(ctx)], can: { [`${subtree}*/ci`]: ['post'] } }]), 400, 'invalid_grant', "a batch with a grant whose pattern isn't one")
         const after = (await ctx.board.grants()).map((grant) => grant.id)
         // What a board made of a batch it refused goes with the rest: this run made it.
         for (const id of after) if (!listed.includes(id)) await ctx.board.revokeGrant(id)
@@ -2000,12 +1940,6 @@ const CHECKS: Check[] = [
     // A skip, saying why: the run would be the member, shut out under the lock, and only the
     // board's owner or a grant on the run there, which would keep it in, could lift the lock after.
     run: async () => "a run can't be shut out by a lock and lift it afterwards: the board's own tests check it",
-  },
-  {
-    group: 'grants',
-    name: 'lets a project on another team in, in its environments',
-    // A skip, saying why, so a report shows it's left out on purpose.
-    run: async () => "grants across teams aren't specified yet: what a project on another team needs, and what all-projects means for one, comes later",
   },
   {
     group: 'schemas',
@@ -2161,8 +2095,8 @@ const CHECKS: Check[] = [
       // Registering replaces a principal's watchers: never on one that has some.
       if (registered && (Object.keys(registered.watch).length > 0 || (registered.sync?.length ?? 0) > 0))
         return 'this token has watchers or a sync registered here, and checking would replace them'
-      // Nothing's woken while it checks, and an empty one gets back where it's woken after.
-      const where = wokenAt(registered)
+      // Nothing's woken while it checks.
+      const where = {}
       await ctx.board.register({ watch: { conformance: { tail: `${ctx.channel} --label conformance=${ctx.labels.conformance}` } } })
       try {
         const message = await post(ctx, 'conformance: for a watcher')
@@ -2180,41 +2114,13 @@ const CHECKS: Check[] = [
   },
   {
     group: 'watchers',
-    name: 'wakes by path only where its discovery says so, and only a Vercel project',
-    run: async (ctx) => {
-      // Even a refusal can replace them: a board that doesn't know `path` reads one as a registration with nothing in it.
-      const registered = (await ctx.board.watchers()).find((r) => r.owner === ctx.me.principal)
-      if (registered && (Object.keys(registered.watch).length > 0 || (registered.sync?.length ?? 0) > 0))
-        return 'this token has watchers or a sync registered here, and checking would replace them'
-      const byPath = (await ctx.board.discovery()).wake_by_path
-      // A path wakes a project's deployment in any environment, a preview's by its branch when it names one.
-      const environment = /^vercel:project:[^:]+:(.+)$/.exec(ctx.me.principal)?.[1] ?? null
-      const where = wokenAt(registered)
-      const branch = environment === 'preview' ? { branch: 'conformance' } : {}
-      const attempt = () => ctx.board.register({ path: '/conformance', ...branch, watch: {} })
-      try {
-        if (!byPath) await rejects(attempt(), 501, 'no_wake_by_path', 'a path, on a board that wakes nothing')
-        else if (environment === null) await rejects(attempt(), 403, 'not_a_project', "a path, from a token that isn't a Vercel project's")
-        else {
-          const view = await attempt()
-          same(view.path, '/conformance', "the registration's path")
-          same(view.url, null, "the registration's url")
-          same(view.branch ?? null, environment === 'preview' ? 'conformance' : null, "the registration's branch")
-        }
-      } finally {
-        await ctx.board.register({ ...where, watch: {} })
-      }
-    },
-  },
-  {
-    group: 'watchers',
     name: "refuses a caller narrowed with x-board-can its principal's watchers: registering, pulling, and acking",
     run: async (ctx) => {
       if (!ctx.withCan) return NO_CAN
       const narrowed = ctx.withCan(`${ctx.channel}=all`)
       const registered = (await ctx.board.watchers()).find((r) => r.owner === ctx.me.principal)
       // What's registered now, so a board that wrongly takes it leaves the registration as it was.
-      const now = { ...wokenAt(registered), watch: registered?.watch ?? {}, ...(registered?.sync ? { sync: registered.sync } : {}) }
+      const now = { watch: registered?.watch ?? {}, ...(registered?.sync ? { sync: registered.sync } : {}) }
       await narrowedOut(narrowed.register(now), 'registering watchers')
       await narrowedOut(narrowed.matches(), 'pulling matches')
       await narrowedOut(narrowed.ack(`conformance-${ctx.labels.conformance}`, { lease: 'conformance' }), 'acking a match')
@@ -2465,46 +2371,18 @@ const CHECKS: Check[] = [
 ]
 
 /**
- * Why `principals` can't be the ones the grants checks name: one that is this run's own (its
- * project, or its repository from a GitHub run) would have the checks change what the run itself
- * may do, part way through. Null when they're another's.
+ * Why `principals` can't be the ones the grants checks name: one that is this run's own (its user,
+ * or its repository from a GitHub run) would have the checks change what the run itself may do,
+ * part way through. Null when they're another's.
  */
 function namesCaller(me: Me, principals: ConformanceOptions['principals']): string | null {
-  const [source, kind, id] = me.principal.split(':')
-  const project = principals?.project
-  if (project !== undefined && source === 'vercel' && kind === 'project' && (project === id || project === me.handle))
-    return `principals.project is this run's own project, ${project}: the grants checks would change what this run may do. Name another project on the team.`
+  const user = principals?.user
+  if (user !== undefined && me.kind === 'person' && (me.principal.split(':').slice(2).join(':') === user || me.handle === user))
+    return `principals.user is this run's own user, ${user}: the grants checks would change what this run may do. Name another user.`
   const repository = principals?.repository?.toLowerCase()
   if (repository !== undefined && me.kind === 'workflow' && repository === me.handle.toLowerCase())
     return `principals.repository is this run's own repository, ${principals!.repository}: the grants checks would change what this run may do. Name another repository.`
-  const app = principals?.app
-  if (app !== undefined && source === 'vercel' && kind === 'app' && (app === id || app === me.handle))
-    return `principals.app is this run's own app, ${app}: the grants checks would change what this run may do. Name another app on the team.`
   return null
-}
-
-/**
- * Why `project`, a name the board looks up, can't be the one the grants checks name: it's this run's
- * own. A name can't be told apart before the board resolves it, so this makes one grant that
- * changes nothing for the run (the project's deployments in another environment, posting in the
- * subtree's `ci/`), reads the project it resolved to, and revokes it. Null when it's another's, or
- * when the board made no such grant, which the grants checks then say why.
- */
-async function ownProjectByName(board: Board, me: Me, channel: string, project: string | undefined): Promise<string | null> {
-  const [source, kind, id, environment] = me.principal.split(':')
-  if (project === undefined || source !== 'vercel' || kind !== 'project' || project === id) return null
-  let grant: GrantView
-  try {
-    ;({ grant } = await board.createGrant({ principals: [{ kind: 'project', project, environments: [environment === 'preview' ? 'development' : 'preview'] }], can: { [`${channel}/grants/ci/`]: ['post'] } }))
-  } catch {
-    return null
-  }
-  // A revoke that fails throws: the run mustn't go on with it, or leave it unsaid.
-  await board.revokeGrant(grant.id)
-  const [named] = grant.principals
-  return named?.kind === 'project' && named.projectId === id
-    ? `principals.project is this run's own project, ${project} (${id}): the grants checks would change what this run may do. Name another project on the team.`
-    : null
 }
 
 /**
@@ -2531,8 +2409,6 @@ export async function conformance(board: Board, options: ConformanceOptions = {}
   const own = namesCaller(me, options.principals)
   if (own !== null) throw new TypeError(own)
   const channel = options.channel ?? 'conformance'
-  const ownByName = await ownProjectByName(board, me, channel, options.principals?.project)
-  if (ownByName !== null) throw new TypeError(ownByName)
   const label = crypto.randomUUID().slice(0, 8)
   const ctx: Context = {
     board,
@@ -2544,12 +2420,10 @@ export async function conformance(board: Board, options: ConformanceOptions = {}
     ...(options.withCan ? { withCan: options.withCan } : options.withHeaders ? { withCan: (can: string) => options.withHeaders!({ 'x-board-can': can }) } : {}),
     ...(options.withHeaders ? { withHeaders: options.withHeaders } : {}),
     principals: {
-      project: options.principals?.project ?? `prj_conformance${label}`,
+      user: options.principals?.user ?? `conformance-${label}`,
       repository: options.principals?.repository ?? `acme/conformance-${label}`,
       viewer: options.principals?.viewer ?? null,
-      app: options.principals?.app ?? null,
     },
-    team: (discovery as { team_id?: string | null }).team_id ?? null,
   }
   try {
     for (const { group, name, run } of CHECKS) {
@@ -2558,8 +2432,6 @@ export async function conformance(board: Board, options: ConformanceOptions = {}
         checks.push(skipped ? { group, name, status: 'skipped', detail: skipped } : { group, name, status: 'passed' })
       } catch (error) {
         if (OPTIONAL.has(group) && error instanceof BoardError && error.status === 501) checks.push({ group, name, status: 'skipped', detail: `not kept here: ${error.message}` })
-        // Vercel's API takes watchers only from a deployment: a run as anyone else can't check them.
-        else if (group === 'watchers' && error instanceof BoardError && error.code === 'watchers_need_project') checks.push({ group, name, status: 'skipped', detail: 'only a deployment registers watchers here' })
         // A board that takes no GitHub or OIDC principal in a grant can't check what names one.
         else if (group === 'grants' && error instanceof BoardError && error.code === 'unsupported_principal') checks.push({ group, name, status: 'skipped', detail: 'this board takes no GitHub or OIDC principals in a grant' })
         else checks.push({ group, name, status: 'failed', detail: error instanceof Error ? error.message : String(error) })

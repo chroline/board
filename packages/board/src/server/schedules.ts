@@ -18,11 +18,10 @@ import { authorizePost, deploymentIdentity, type Identity, type WriteContext } f
 import type { WriteOrigin } from './origin.ts'
 import { DroppedError } from './middleware.ts'
 import { indexOf, ref, scheduleRef, viaOfRecord } from './feed.ts'
-import { waitUntil } from './wait-until.ts'
 import { storedPrincipal } from './registry.ts'
 import { ownedActor } from './actors.ts'
 
-/** Vercel Queues delays at most 6 days: a send further out than this goes in hops. */
+/** The longest a timer waits: a send further out than this goes in hops, which a queue with a delay limit takes. */
 export const MAX_HOP_MS = 5 * 86_400_000
 /** The shortest repeat, so a typo can't flood a thread. */
 export const MIN_EVERY_MS = 60_000
@@ -57,13 +56,8 @@ export type Schedule = {
   canceled: { by: Author; reason: 'canceled' | 'thread_deleted' | 'dropped' | 'revoked' } | null
 }
 
-/**
- * `takeover`: the Vercel deployment that sends, the last to take over, its event's index, and the log
- * index through which it has armed every pending send (`armed`, null until it has); null before any has.
- */
 export type SchedulesState = {
   byId: Record<string, Schedule>
-  takeover: { deployment: string; index: number; armed?: number | null } | null
 }
 
 /**
@@ -121,13 +115,6 @@ export function foldSchedules(state: SchedulesState, event: ScheduleEvent): Sche
       schedule.next = event.payload.next
       return state
     }
-    case 'schedule.takeover':
-      state.takeover = { deployment: event.payload.deployment, index: event.index, armed: null }
-      return state
-    case 'schedule.takeover.armed':
-      if (state.takeover?.deployment === event.payload.deployment && event.payload.through > (state.takeover.armed ?? -1))
-        state.takeover.armed = event.payload.through
-      return state
     default:
       return state
   }
@@ -135,8 +122,8 @@ export function foldSchedules(state: SchedulesState, event: ScheduleEvent): Sche
 
 export const schedulesReducer = reducer({
   contract: schedulesContract,
-  name: 'board.schedules.v2',
-  initialState: { byId: {}, takeover: null } as SchedulesState,
+  name: 'board.schedules.v3',
+  initialState: { byId: {} } as SchedulesState,
 })
   .fold(foldSchedules)
 
@@ -218,16 +205,6 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
   let accessNow: AccessNow | null = null
   /** Posts as `identity`, through what every post does: the middleware too. */
   let send: Send | null = null
-  /** Vercel Queues delivers a timer only to the deployment that armed it, which runs its own code and access rules. */
-  const deployment = process.env.VERCEL_DEPLOYMENT_ID || null
-
-  /**
-   * Where this deployment's timers land: a session of its own on Vercel. A queue drains one session
-   * at a time, and Vercel Queues drains it on the deployment that appended to it, so an earlier
-   * deployment never drains the one that sends' timers, and can't drop them there.
-   */
-  const sends = deployment === null ? SCHEDULES_SESSION : `${SCHEDULES_SESSION}:${deployment}`
-
   /**
    * Arms send `n`, due at `at`: the whole way, or one hop toward it. A timer's name is its identity
    * in the queue, so arming the same send under the same name again adds nothing; only a hop's names
@@ -236,7 +213,7 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
   async function arm(name: string, id: number, n: number, at: number) {
     const hop = Math.max(Math.min(at, Date.now() + MAX_HOP_MS), Date.now())
     const named = name === 'hop' ? `hop-${id}-${n}-${hop}` : `${name}-${id}-${n}`
-    await session.forSends.schedule(named, { at: new Date(hop) }, { type: 'schedule.due', payload: { id, n, at } })
+    await session.schedule(named, { at: new Date(hop) }, { type: 'schedule.due', payload: { id, n, at } })
   }
 
   /** Appends to the schedules, once for each `key`, from a send in any session. */
@@ -249,12 +226,8 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
     const { id, n, at } = ctx.event.payload
     const { state } = await session.state(schedulesReducer, { through: 'latest' })
     const schedule = state.byId[id]
-    // A later deployment armed this send itself when it took over, and decides it under the rules as they are now.
-    // The one that sends runs any timer that reaches it, whoever armed it: a scheduler that delivers to one URL brings them all here.
-    if (deployment !== null && state.takeover !== null && state.takeover.deployment !== deployment) return
-    // This send went out and the next isn't armed here: an attempt before this one stopped short of it,
-    // or an earlier deployment made the send while this one took over, and armed the next where only it
-    // hears. Arm it now: under its name, arming it again adds nothing.
+    // This send went out and the next isn't armed: an attempt before this one stopped short of it.
+    // Arm it now: under its name, arming it again adds nothing.
     if (schedule && schedule.sent === n + 1 && schedule.next !== null) return arm('next', id, n + 1, schedule.next)
     // Canceled, done, or a stale timer for a send already made.
     if (!schedule || schedule.next !== at || schedule.sent !== n) return
@@ -335,45 +308,10 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
     ...(options.scheduler ? { scheduler: options.scheduler } : {}),
     consumers: [arming, sending],
   })
-  const session = Object.assign(server.session(SCHEDULES_SESSION), { forSends: server.session(sends) })
+  const session = server.session(SCHEDULES_SESSION)
   const scheduled = options.scheduler !== undefined
-
-  /**
-   * Makes this deployment the one that sends, unless it already is, and arms each pending schedule's
-   * next send here, since the timers an earlier deployment armed only reach it. It records how far
-   * through the log it armed, so the next instance arms only what was created since: one created on
-   * an earlier deployment after the takeover, whose timer went there, or one a takeover that failed
-   * partway missed. Under the same names, arming one again adds nothing.
-   */
-  async function takeOver(): Promise<void> {
-    if (deployment === null) return (options.scheduler as { inProcess?: boolean } | undefined)?.inProcess ? rearm() : undefined
-    const read = await session.state(schedulesReducer, { through: 'latest' })
-    let { state, index } = read
-    if (state.takeover?.deployment !== deployment) {
-      await session.append({
-        type: 'schedule.takeover',
-        payload: { deployment },
-        // Instances starting together take over once.
-        id: await idempotentId('board-schedule-takeover', deployment, String(read.index)),
-      })
-      ;({ state, index } = await session.state(schedulesReducer, { through: 'latest' }))
-    }
-    const since = state.takeover!.index
-    // Timers in this process die with it, so each instance arms every pending send; only a durable
-    // scheduler's timers outlive the instance that armed them, which is what the watermark records.
-    const durable = !(options.scheduler as { inProcess?: boolean } | undefined)?.inProcess
-    const armed = durable ? (state.takeover!.armed ?? -1) : -1
-    const unarmed = Object.values(state.byId).filter((schedule) => schedule.id > armed && schedule.next !== null)
-    // Nothing new since the last instance armed them: a read, and no timers or writes.
-    if (durable && unarmed.length === 0 && state.takeover!.armed != null) return
-    for (const schedule of unarmed) await arm(`takeover-${since}`, schedule.id, schedule.sent, schedule.next!)
-    if (!durable) return
-    await session.append({
-      type: 'schedule.takeover.armed',
-      payload: { deployment, through: index },
-      id: await idempotentId('board-schedule-armed', deployment, String(index)),
-    })
-  }
+  /** Whether the scheduler's timers live in this process, and die with it. */
+  const inProcess = (options.scheduler as { inProcess?: boolean } | undefined)?.inProcess === true
 
   /**
    * A scheduler in this process (`board serve`'s) drops its timers on a restart: arm every
@@ -389,29 +327,24 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
   }
 
   /**
-   * The first call on an instance starts the arming catching up, and doesn't wait: on the first
-   * deploy with it, every schedule from before gets its next send armed here. The first call that
-   * isn't a queue's delivery takes schedules over too: a deployment nobody visits any more still
-   * gets its own timers, and those mustn't take schedules back from the one people reach.
+   * The first call on an instance starts the arming catching up, and doesn't wait: every schedule
+   * from before this consumer gets its next send armed. The first call that isn't a timer's delivery
+   * arms every pending send again too, where the scheduler's timers die with the process.
    */
   let catching: Promise<unknown> | null = null
-  let taking: Promise<unknown> | null = null
-  function catchUp(options: { takeOver: boolean }): void {
+  let rearming: Promise<unknown> | null = null
+  function catchUp(options: { rearm: boolean }): void {
     if (!scheduled) return
-    if (!catching) {
+    if (!catching)
       catching = session.consume(arming).catch((error: unknown) => {
         console.warn('[board] schedules are not caught up:', (error as Error).message)
         catching = null
       })
-      waitUntil(catching)
-    }
-    if (options.takeOver && !taking) {
-      taking = takeOver().catch((error: unknown) => {
-        console.warn('[board] schedules are not taken over:', (error as Error).message)
-        taking = null
+    if (options.rearm && !rearming && inProcess)
+      rearming = rearm().catch((error: unknown) => {
+        console.warn('[board] schedules are not armed again:', (error as Error).message)
+        rearming = null
       })
-      waitUntil(taking)
-    }
   }
 
   /** `visible`: which schedules the caller may see. */
@@ -493,7 +426,7 @@ export function createSchedules(options: { store?: A2Store | undefined; schedule
         },
       })
       const { state } = await session.state(schedulesReducer)
-      // Armed here too, not only by the arming consumer: an earlier deployment that drains the schedules first would arm it there, where it never sends.
+      // Armed here too, not only by the arming consumer, so it's armed before the answer.
       const created = state.byId[row!.index]!
       if (created.next !== null) await arm('first', created.id, created.sent, created.next)
       const { state: actors } = await writes.session.state(actorsReducer)

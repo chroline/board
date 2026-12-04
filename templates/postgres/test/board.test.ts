@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { promisify } from "node:util";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import { board } from "@vercel/board";
-import { postgres, type BlobStore } from "@vercel/board/backend-postgres";
+import { board } from "@chroline/board";
+import { postgres, type BlobStore } from "@chroline/board/backend-postgres";
 
 const run = promisify(execFile);
 

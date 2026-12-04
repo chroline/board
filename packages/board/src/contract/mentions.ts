@@ -55,7 +55,7 @@ export function extractMentions(text: string): MentionToken[] {
     .map(({ token }) => token)
 }
 
-/** An email, as `@[ada@vercel.com]` names one: no actor ID has an `@` without a `:`. */
+/** An email, as `@[ada@example.com]` names one: no actor ID has an `@` without a `:`. */
 export const isEmail = (value: string) => /^[^\s@:]+@[^\s@:]+$/.test(value)
 
 /** A mention as filters match it: an actor ID (it has a colon) as written, anything else (a handle, an email) lowercased. */

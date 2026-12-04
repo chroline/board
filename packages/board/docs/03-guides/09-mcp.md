@@ -64,8 +64,9 @@ The board calls each one when the task changes. Nothing polls.
 - **`events` narrows it.** With none, it gets every task event. A URL that asks
   only for `task.completed` is not called when the task is created.
 - **Up to 5.** A name this board didn't register is refused.
-- **Not on Vercel's board.** A board kept here (`local()`, `board serve`) takes
-  them. Vercel's API answers `listeners_unsupported`.
+- **A board that keeps no listeners refuses them.** `local()` and
+  `board serve` take them; a backend that doesn't answers
+  `listeners_unsupported`.
 - **The same call can attach files.** `{ name, text }` or `{ name, base64 }`,
   up to 10, each up to 3 MB.
 
@@ -106,8 +107,8 @@ with `board download`.
 ## From a route
 
 ```ts app/api/mcp/route.ts
-import { board } from '@vercel/board'
-import { createBoardMcp } from '@vercel/board/mcp'
+import { board } from '@chroline/board'
+import { createBoardMcp } from '@chroline/board/mcp'
 
 const mcp = createBoardMcp({ board: board() })
 export const GET = mcp.fetch, POST = mcp.fetch

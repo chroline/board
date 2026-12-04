@@ -168,7 +168,7 @@ describe('scheduled messages', () => {
   it('keep sending after a deploy: a timer an earlier deployment armed goes only to it', async () => {
     // A schedule from before, whose first send waits on the earlier deployment's queue.
     const store = memory()
-    const by = { actor: 'vercel:user:u_julian', principal: 'vercel:user:u_julian', profile: null }
+    const by = { actor: 'local:user:u_julian', principal: 'local:user:u_julian', profile: null }
     await createServer({ contract: schedulesContract, store: store.log }).session(SCHEDULES_SESSION).append({
       type: 'schedule.created',
       payload: {
@@ -199,7 +199,7 @@ describe('scheduled messages', () => {
   it("send one made before handles were checked as what verified its creator, not the name its creator's client sent", async () => {
     // A board from before kept the actor a person's CLI named: any handle and name it chose.
     const store = memory()
-    const by = { actor: 'vercel:user:u_julian', principal: 'vercel:user:u_julian', profile: null }
+    const by = { actor: 'local:user:u_julian', principal: 'local:user:u_julian', profile: null }
     const before = createServer({ contract: schedulesContract, store: store.log }).session(SCHEDULES_SESSION)
     await before.append({
       type: 'schedule.created',
@@ -226,7 +226,7 @@ describe('scheduled messages', () => {
 
   it('stop one made with a board token, from when boards issued them, at its next send', async () => {
     const store = memory()
-    const by = { actor: 'vercel:user:u_julian+helper', principal: 'vercel:user:u_julian', profile: 'helper' }
+    const by = { actor: 'local:user:u_julian+helper', principal: 'local:user:u_julian', profile: 'helper' }
     await createServer({ contract: schedulesContract, store: store.log }).session(SCHEDULES_SESSION).append({
       type: 'schedule.created',
       payload: {
@@ -252,7 +252,7 @@ describe('scheduled messages', () => {
   it('keep sending after a deploy when a schedule has already sent: its next send is armed, not its first', async () => {
     // A daily schedule from before that sent once, its second send waiting on the earlier deployment's queue.
     const store = memory()
-    const by = { actor: 'vercel:user:u_julian', principal: 'vercel:user:u_julian', profile: null }
+    const by = { actor: 'local:user:u_julian', principal: 'local:user:u_julian', profile: null }
     const before = createServer({ contract: schedulesContract, store: store.log }).session(SCHEDULES_SESSION)
     await before.append({
       type: 'schedule.created',
@@ -279,276 +279,6 @@ describe('scheduled messages', () => {
       expect(body.messages.map((m: { text: string }) => m.text)).toEqual(['standup'])
     })
     expect((await julian('GET', '/schedules')).body.schedules).toMatchObject([{ sent: 2, next: new Date(T0 + HOUR + 2 * DAY).toISOString() }])
-  })
-
-  it('move to each new deployment on its first request: the earlier one stops sending', async () => {
-    const store = memory()
-    const deploy = (id: string) => {
-      vi.stubEnv('VERCEL_DEPLOYMENT_ID', id)
-      const queue = fakeQueue()
-      const deployed = testBoard({ store, scheduler: queue.scheduler })
-      vi.unstubAllEnvs()
-      return { queue, julian: fresh(deployed.fetch, 'u_julian', {}) }
-    }
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
-    const before = deploy('dpl_before')
-    await before.julian('POST', '/schedules', { channel: 'dev', text: 'standup', in: '1h', every: '1d' })
-    const after = deploy('dpl_after')
-    await after.julian('GET', '/me')
-    await vi.waitFor(() => expect(after.queue.timers).toHaveLength(1))
-    const standups = async () => (await after.julian('GET', '/messages?channel=dev')).body.messages.map((m: { text: string }) => m.text)
-
-    vi.setSystemTime(T0 + HOUR)
-    await before.queue.fire()
-    await settle()
-    expect(await standups()).toEqual([])
-    expect(await after.queue.fire()).toBe(1)
-    await vi.waitFor(async () => expect(await standups()).toEqual(['standup']))
-    await vi.waitFor(() => expect(after.queue.timers).toHaveLength(1))
-
-    vi.setSystemTime(T0 + HOUR + DAY)
-    await before.queue.fire()
-    expect(await after.queue.fire()).toBe(1)
-    await vi.waitFor(async () => expect(await standups()).toEqual(['standup', 'standup']))
-    await settle()
-    expect(await standups()).toEqual(['standup', 'standup'])
-  })
-
-  it("send when the earlier deployment's timer for the same send lands at the same moment", async () => {
-    const store = memory()
-    const deploy = (id: string) => {
-      vi.stubEnv('VERCEL_DEPLOYMENT_ID', id)
-      const queue = fakeQueue()
-      const deployed = testBoard({ store, scheduler: queue.scheduler })
-      vi.unstubAllEnvs()
-      return { queue, julian: fresh(deployed.fetch, 'u_julian', {}) }
-    }
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
-    const before = deploy('dpl_before')
-    await before.julian('POST', '/schedules', { channel: 'dev', text: 'standup', in: '1h', every: '1d' })
-    const after = deploy('dpl_after')
-    await after.julian('GET', '/me')
-    await vi.waitFor(() => expect(after.queue.timers).toHaveLength(1))
-    const standups = async () => (await after.julian('GET', '/messages?channel=dev')).body.messages.map((m: { text: string }) => m.text)
-
-    // Both queues deliver the send together, the earlier deployment's first: its run mustn't take the later one's.
-    vi.setSystemTime(T0 + HOUR)
-    await Promise.all([before.queue.fire(), after.queue.fire()])
-    await vi.waitFor(async () => expect(await standups()).toEqual(['standup']))
-    await settle()
-    expect(await standups()).toEqual(['standup'])
-  })
-
-  it("stay on the newest deployment when an earlier one's timer starts a fresh instance there", async () => {
-    const store = memory()
-    const deploy = (id: string, queue = fakeQueue()) => {
-      vi.stubEnv('VERCEL_DEPLOYMENT_ID', id)
-      const deployed = testBoard({ store, scheduler: queue.scheduler })
-      vi.unstubAllEnvs()
-      return { queue, scheduler: deployed.scheduler, julian: fresh(deployed.fetch, 'u_julian', {}) }
-    }
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
-    const before = deploy('dpl_before')
-    await before.julian('POST', '/schedules', { channel: 'dev', text: 'standup', in: '1h', every: '1d' })
-    const after = deploy('dpl_after')
-    await after.julian('GET', '/me')
-    await vi.waitFor(() => expect(after.queue.timers).toHaveLength(1))
-    const standups = async () => (await after.julian('GET', '/messages?channel=dev')).body.messages.map((m: { text: string }) => m.text)
-
-    // Nobody visits the earlier deployment any more: its own timer cold-starts an instance there, through the scheduler route.
-    const revived = deploy('dpl_before', before.queue)
-    vi.setSystemTime(T0 + HOUR)
-    await before.queue.fire(revived.scheduler)
-    await settle()
-    await before.queue.fire(revived.scheduler)
-    await settle()
-    expect(await standups()).toEqual([])
-
-    // The later deployment still sends once, and keeps the next one.
-    await before.queue.fire(revived.scheduler)
-    await after.queue.fire()
-    await vi.waitFor(async () => expect(await standups()).toEqual(['standup']))
-    await vi.waitFor(() => expect(after.queue.timers).toHaveLength(1))
-    await settle()
-    expect(await standups()).toEqual(['standup'])
-    expect(before.queue.timers).toEqual([])
-  })
-
-  it("send from the newest deployment when a scheduler brings an earlier one's timer there", async () => {
-    const store = memory()
-    const deploy = (id: string) => {
-      vi.stubEnv('VERCEL_DEPLOYMENT_ID', id)
-      const queue = fakeQueue()
-      const deployed = testBoard({ store, scheduler: queue.scheduler })
-      vi.unstubAllEnvs()
-      return { queue, scheduler: deployed.scheduler, julian: fresh(deployed.fetch, 'u_julian', {}) }
-    }
-    const before = deploy('dpl_before')
-    await before.julian('POST', '/schedules', { channel: 'dev', text: 'standup', in: '1h', every: '1d' })
-    const after = deploy('dpl_after')
-    await after.julian('GET', '/me')
-    await vi.waitFor(() => expect(after.queue.timers).toHaveLength(1))
-    const standups = async () => (await after.julian('GET', '/messages?channel=dev')).body.messages.map((m: { text: string }) => m.text)
-
-    // A scheduler that delivers to one URL, the production alias, as qstash does.
-    vi.setSystemTime(T0 + HOUR)
-    await before.queue.fire(after.scheduler)
-    await vi.waitFor(async () => expect(await standups()).toEqual(['standup']))
-  })
-
-  it('arm a send more than a hop out once, however many instances take over', async () => {
-    const store = memory()
-    const queue = fakeQueue()
-    const instance = () => {
-      vi.stubEnv('VERCEL_DEPLOYMENT_ID', 'dpl_after')
-      const deployed = testBoard({ store, scheduler: queue.scheduler })
-      vi.unstubAllEnvs()
-      return fresh(deployed.fetch, 'u_julian', {})
-    }
-    const first = instance()
-    // The first instance takes over before the schedule exists. Its first call starts the takeover
-    // without waiting for it, and a takeover that reads the schedules after one was created arms
-    // its send again, under the takeover's name, beside the timer its creation armed.
-    await first('GET', '/me')
-    const takeovers = async () => (await store.log.read(`board-schedules\u001f${SCHEDULES_SESSION}`)).filter((e) => e.type === 'schedule.takeover')
-    await vi.waitFor(async () => expect(await takeovers()).toHaveLength(1))
-    await first('POST', '/schedules', { channel: 'dev', text: 'a week later', in: '8d' })
-    await vi.waitFor(() => expect(queue.timers).toHaveLength(1))
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
-    // The next instance arms it again under the takeover's name, which every instance after it shares.
-    vi.setSystemTime(T0 + MINUTE)
-    await instance()('GET', '/me')
-    await vi.waitFor(() => expect(queue.timers).toHaveLength(2))
-    vi.setSystemTime(T0 + 2 * MINUTE)
-    await instance()('GET', '/me')
-    await settle()
-    expect(queue.timers).toHaveLength(2)
-  })
-
-  it('are armed once per deployment, and after that only those created since, however many instances start', async () => {
-    const store = memory()
-    let arms = 0
-    const queue = fakeQueue()
-    const counted: typeof queue.scheduler = {
-      ...queue.scheduler,
-      schedule: async (task) => {
-        if (task.kind === 'append' && task.events.some((e) => e.type === 'schedule.due')) arms++
-        return queue.scheduler.schedule(task)
-      },
-    }
-    const deploy = (id: string, scheduler = queue.scheduler) => {
-      vi.stubEnv('VERCEL_DEPLOYMENT_ID', id)
-      const deployed = testBoard({ store, scheduler })
-      vi.unstubAllEnvs()
-      return fresh(deployed.fetch, 'u_julian', {})
-    }
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
-    const before = deploy('dpl_before')
-    for (const text of ['one', 'two', 'three']) await before('POST', '/schedules', { channel: 'dev', text, in: '1h' })
-    const armedEvents = async () => (await store.log.read(`board-schedules\u001f${SCHEDULES_SESSION}`)).filter((e) => e.type === 'schedule.takeover.armed' && (e.payload as { deployment: string }).deployment === 'dpl_after')
-
-    await deploy('dpl_after', counted)('GET', '/me')
-    await vi.waitFor(async () => expect(await armedEvents()).toHaveLength(1))
-    await vi.waitFor(() => expect(arms).toBe(3))
-    for (let i = 0; i < 4; i++) await deploy('dpl_after', counted)('GET', '/me')
-    await settle()
-    expect(arms).toBe(3)
-    expect(await armedEvents()).toHaveLength(1)
-
-    // One created on the earlier deployment after the takeover: its timer went there, so the next instance arms it alone.
-    await before('POST', '/schedules', { channel: 'dev', text: 'late', in: '1h' })
-    await settle()
-    const late = arms
-    await deploy('dpl_after', counted)('GET', '/me')
-    await vi.waitFor(async () => expect(await armedEvents()).toHaveLength(2))
-    await vi.waitFor(() => expect(arms).toBe(late + 1))
-    await settle()
-    expect(arms).toBe(late + 1)
-  })
-
-  it('keep repeating when a deployment takes over while the earlier one is making a send', async () => {
-    const store = memory()
-    const deploy = (id: string, middleware: Middleware[] = []) => {
-      vi.stubEnv('VERCEL_DEPLOYMENT_ID', id)
-      const queue = fakeQueue()
-      const deployed = testBoard({ store, scheduler: queue.scheduler, middleware })
-      vi.unstubAllEnvs()
-      return { queue, julian: fresh(deployed.fetch, 'u_julian', {}) }
-    }
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
-    // The earlier deployment's send waits in its middleware, so the takeover lands while it's being made.
-    let started!: () => void
-    let finish!: () => void
-    const sending = new Promise<void>((resolve) => (started = resolve))
-    const held = new Promise<void>((resolve) => (finish = resolve))
-    const before = deploy('dpl_before', [
-      async ({ source, next }) => {
-        if (source.kind === 'schedule') {
-          started()
-          await held
-        }
-        await next()
-      },
-    ])
-    await before.julian('POST', '/schedules', { channel: 'dev', text: 'standup', in: '1h', every: '1d' })
-
-    vi.setSystemTime(T0 + HOUR)
-    await before.queue.fire()
-    await sending
-    const after = deploy('dpl_after')
-    await after.julian('GET', '/me')
-    const armed = async () => (await store.log.read(`board-schedules\u001f${SCHEDULES_SESSION}`)).filter((e) => e.type === 'schedule.takeover.armed')
-    await vi.waitFor(async () => expect(await armed()).toHaveLength(1))
-    const standups = async () => (await after.julian('GET', '/messages?channel=dev')).body.messages.map((m: { text: string }) => m.text)
-    expect(await standups()).toEqual([])
-
-    // The earlier deployment's send lands, and it arms the next one where only it hears. The new
-    // deployment's own timer for the send finds it made.
-    finish()
-    await vi.waitFor(async () => expect(await standups()).toEqual(['standup']))
-    await settle()
-    await after.queue.fire()
-    await settle()
-    expect(await standups()).toEqual(['standup'])
-
-    // A day on, the new deployment sends the next: the earlier one's timer for it does nothing, and
-    // later instances arm only what was created since the takeover.
-    await deploy('dpl_after').julian('GET', '/me')
-    await settle()
-    vi.setSystemTime(T0 + HOUR + DAY)
-    await before.queue.fire()
-    await after.queue.fire()
-    await vi.waitFor(async () => expect(await standups()).toEqual(['standup', 'standup']))
-    await settle()
-    expect(await standups()).toEqual(['standup', 'standup'])
-  })
-
-  it('send one created on the newest deployment when an earlier one catches up on it first', async () => {
-    const store = memory()
-    const deploy = (id: string, drains = true) => {
-      vi.stubEnv('VERCEL_DEPLOYMENT_ID', id)
-      const queue = fakeQueue()
-      // Without `drains`, the schedules session waits for another deployment to drain it.
-      const scheduler: typeof queue.scheduler = {
-        ...queue.scheduler,
-        schedule: async (task) => (drains || task.kind !== 'drain' || task.sessionId !== 'schedules' ? queue.scheduler.schedule(task) : undefined),
-      }
-      const deployed = testBoard({ store, scheduler })
-      vi.unstubAllEnvs()
-      return { queue, deployed, julian: fresh(deployed.fetch, 'u_julian', {}) }
-    }
-    const before = deploy('dpl_before')
-    await before.julian('GET', '/me')
-    const after = deploy('dpl_after', false)
-    await after.julian('GET', '/me')
-    await after.julian('POST', '/schedules', { channel: 'dev', text: 'standup', in: '1h' })
-    await before.deployed.servers[2]!.drain('schedules')
-    const standups = async () => (await after.julian('GET', '/messages?channel=dev')).body.messages.map((m: { text: string }) => m.text)
-
-    vi.setSystemTime(T0 + HOUR)
-    await before.queue.fire()
-    await after.queue.fire()
-    await vi.waitFor(async () => expect(await standups()).toEqual(['standup']))
   })
 
   it('keep repeating when arming the next send failed after one went out', async () => {
@@ -611,7 +341,7 @@ describe('scheduled messages', () => {
 
   it('send a text as it was settled when the schedule was made: a handle that mentioned no one then mentions no one later', async () => {
     const { julian, pi, root, replies, advance } = await setup()
-    // A Vercel login's handle is its user ID, and Pi hasn't written: no one goes by u_pi yet.
+    // A local user's handle is the sub of their token, and Pi hasn't written: no one goes by u_pi yet.
     const made = await julian('POST', '/schedules', { re: root.id, in: '1h', text: 'standup, @u_pi' })
     expect(made.body.mentions).toEqual([{ written: '@u_pi', actor: null, candidates: [] }])
     await pi('POST', '/messages', { channel: 'dev', text: 'hi' })
@@ -634,8 +364,8 @@ describe('scheduled messages', () => {
     expect(await refused({ every: '100000001d' })).toContain('at most a year')
     expect((await julian('GET', '/schedules?all=1')).status).toBe(200)
     // A handle no one has is no reason to refuse: it's kept as typed, and the answer says it mentions no one.
-    const unknown = await julian('POST', '/schedules', { channel: 'dev', in: '1h', text: 'hey @nobody and @[vercel:user:u_nobody]' })
-    expect([unknown.status, unknown.body.schedule.text, unknown.body.mentions]).toEqual([201, 'hey @nobody and @[vercel:user:u_nobody]', [{ written: '@nobody', actor: null, candidates: [] }]])
+    const unknown = await julian('POST', '/schedules', { channel: 'dev', in: '1h', text: 'hey @nobody and @[local:user:u_nobody]' })
+    expect([unknown.status, unknown.body.schedule.text, unknown.body.mentions]).toEqual([201, 'hey @nobody and @[local:user:u_nobody]', [{ written: '@nobody', actor: null, candidates: [] }]])
 
     const plain = caller(testBoard().fetch, await personToken())
     const { body: thread } = await plain('POST', '/messages', { channel: 'dev', text: 'hi' })

@@ -7,12 +7,12 @@ import { board as mount, type Middleware } from '../src/server/index.ts'
 import type { GrantInput } from '../src/api/routes.ts'
 import { slack } from '../src/sync/slack.ts'
 import { channels } from '../src/sync/fn.ts'
-import { BOARD_URL, caller, deploymentToken, personToken, PROJECT_ID, TEAM_ID, testBoard, workflowToken } from './harness.ts'
+import { BOARD_URL, caller, repositoryId, repoToken, personToken, testBoard, workflowToken } from './harness.ts'
 import { fakePlatform } from './sync-fixtures.ts'
 import { fakeQueue } from './queue.ts'
 
-/** The front project's feedback intake: it starts threads in feedback/ and reads nothing. */
-const intake = { principals: [{ kind: 'project', project: 'prj_marketing', environments: ['production'] }], can: { 'feedback/': ['post'] } } satisfies GrantInput
+/** The front repository's feedback intake: it starts threads in feedback/ and reads nothing. */
+const intake = { principals: [{ kind: 'github', repository: 'acme/marketing' }], can: { 'feedback/': ['post'] } } satisfies GrantInput
 
 /** What acme/web's workflows may do. */
 const www = (can: GrantInput['can']) => ({ principals: [{ kind: 'github', repository: 'acme/web' }], can }) satisfies GrantInput
@@ -33,7 +33,7 @@ async function granting(grants: GrantInput[], options: Parameters<typeof testBoa
 async function setup(grants: GrantInput[] = [intake]) {
   const board = await granting(grants)
   const julian = caller(board.fetch, await personToken(), {})
-  const front = caller(board.fetch, await deploymentToken())
+  const front = caller(board.fetch, await repoToken())
   return { board, julian, front }
 }
 
@@ -65,8 +65,8 @@ describe('a write-only source', () => {
     expect((await front('GET', '/events?after=0')).body.events).toEqual([])
     expect((await front('GET', `/messages/${id}`)).status).toBe(404)
     // Its own actor, so `board whoami` and the inspector still know who it is.
-    expect((await front('GET', '/actors')).body.actors.map((a: { id: string }) => a.id)).toEqual(['vercel:project:prj_marketing:production'])
-    expect((await front('GET', '/me')).body).toMatchObject({ principal: 'vercel:project:prj_marketing:production', can: { 'feedback/': ['post'] } })
+    expect((await front('GET', '/actors')).body.actors.map((a: { id: string }) => a.id)).toEqual([`github:repo:${repositoryId('acme/marketing')}`])
+    expect((await front('GET', '/me')).body).toMatchObject({ principal: `github:repo:${repositoryId('acme/marketing')}`, can: { 'feedback/': ['post'] } })
   })
 
   it('can’t address a thread, even its own, but can fix what it wrote', async () => {
@@ -94,7 +94,7 @@ describe('a write-only source', () => {
     const controller = new AbortController()
     const response = await board.fetch(
       new Request(`${BOARD_URL}/events?after=0`, {
-        headers: { authorization: `Bearer ${await deploymentToken()}`, accept: 'text/event-stream' },
+        headers: { authorization: `Bearer ${await repoToken()}`, accept: 'text/event-stream' },
         signal: controller.signal,
       }),
     )
@@ -117,14 +117,12 @@ describe('a write-only source', () => {
 
   it('answers a caller that can see no one alike, whoever has the handle it typed', async () => {
     const board = await granting([intake], { scheduler: fakeQueue().scheduler })
-    // A Vercel login's handle is its user ID: Julian's is `julian`.
+    // A local user's handle is the sub of their token: Julian's is `julian`.
     const julian = caller(board.fetch, await personToken('julian'), {})
-    const front = caller(board.fetch, await deploymentToken())
+    const front = caller(board.fetch, await repoToken())
     await julian('POST', '/messages', { channel: 'dev', text: 'hi' })
-    // A person and a project's deployments go by sam.
-    for (const sam of [await personToken('sam'), await deploymentToken('sam', 'prj_sam', 'production')]) await caller(board.fetch, sam, {})('POST', '/messages', { channel: 'dev', text: 'hi' })
-    // Without g2's every project on the team, front only posts to feedback: it reads nothing, and sees no one.
-    await board.revokeGrant('g2')
+    // A person and a repository's runs go by sam.
+    for (const sam of [await personToken('sam'), await repoToken('acme/sam')]) await caller(board.fetch, sam, {})('POST', '/messages', { channel: 'dev', text: 'hi' })
     // One has the handle, two share one, and no one has the last: nothing in the answers tells them apart.
     const answers = []
     for (const handle of ['julian', 'sam', 'nobody']) {
@@ -145,22 +143,22 @@ describe('a write-only source', () => {
   })
 
   it("tells a caller who it mentioned where it can't read what it wrote, and still shows it no ID there", async () => {
-    const board = await granting([intake])
+    const board = await granting([intake, { principals: [{ kind: 'github', repository: 'acme/marketing' }], can: { dev: ['read'] } }])
     const julian = caller(board.fetch, await personToken('julian'), {})
-    // Front reads dev, where Julian wrote, as every project on the team does, and only posts to feedback.
-    const front = caller(board.fetch, await deploymentToken())
+    // Front reads dev, where Julian wrote, and only posts to feedback.
+    const front = caller(board.fetch, await repoToken())
     await julian('POST', '/messages', { channel: 'dev', text: 'hi' })
     const posted = await front('POST', '/messages', { channel: 'feedback', text: 'thanks @julian', id: 'thanks-2' })
-    expect(posted.body.mentions).toEqual([{ written: '@julian', actor: { id: 'vercel:user:julian', handle: 'julian', name: 'julian' }, candidates: [] }])
+    expect(posted.body.mentions).toEqual([{ written: '@julian', actor: { id: 'local:user:julian', handle: 'julian', name: 'julian' }, candidates: [] }])
     // Its own post, read back, masks who it mentions, as any exact mention there; whoever reads feedback has it.
     expect((await front('GET', '/posts/thanks-2')).body.message.text).toBe('thanks @…')
-    expect((await julian('GET', '/messages?channel=feedback')).body.messages.map((m: { text: string }) => m.text)).toEqual(['thanks @[vercel:user:julian]'])
+    expect((await julian('GET', '/messages?channel=feedback')).body.messages.map((m: { text: string }) => m.text)).toEqual(['thanks @[local:user:julian]'])
   })
 
   it('never shows a write-only caller an actor ID in its own post or schedule read back', async () => {
     const board = await granting([intake], { scheduler: fakeQueue().scheduler })
-    const front = caller(board.fetch, await deploymentToken())
-    const text = 'thanks @julian, cc @[vercel:user:u_ada] and @[ada@vercel.com]'
+    const front = caller(board.fetch, await repoToken())
+    const text = 'thanks @julian, cc @[local:user:u_ada] and @[ada@example.com]'
     expect((await front('POST', '/messages', { channel: 'feedback', text, id: 'thanks-1' })).status).toBe(201)
     const scheduled = (await front('POST', '/schedules', { channel: 'feedback', text, in: '1h' })).body.schedule
     const masked = 'thanks @julian, cc @… and @…'
@@ -171,19 +169,17 @@ describe('a write-only source', () => {
 
   it("finds a mention by someone's other name only for a caller that reads every channel", async () => {
     const board = await granting([{ ...intake, can: { 'feedback/': ['read', 'post'] } }])
-    // Without g2's every project on the team: front may read only feedback.
-    await board.revokeGrant('g2')
     const julian = caller(board.fetch, await personToken(), {})
-    const front = caller(board.fetch, await deploymentToken())
+    const front = caller(board.fetch, await repoToken())
     // Sam writes only in secret, which front can't read; feedback mentions @sam, and his agent.
     await caller(board.fetch, await personToken('u_sam'), {})('POST', '/messages', { channel: 'secret', text: 'hi' })
-    for (const text of ['@u_sam can you look?', 'over to @u_sam/claude', 'cc @[vercel:user:u_sam]']) await julian('POST', '/messages', { channel: 'feedback', text })
+    for (const text of ['@u_sam can you look?', 'over to @u_sam/claude', 'cc @[local:user:u_sam]']) await julian('POST', '/messages', { channel: 'feedback', text })
     const texts = async (as: typeof julian, mentions: string) =>
       ((await as('GET', `/threads?channel=feedback&mentions=${encodeURIComponent(mentions)}`)).body.threads as { message: { text: string } }[]).map((t) => t.message.text)
     // Julian sees Sam, so his handle for him was stored as a mention of him; Sam's agent has never written, so its handle is text.
-    expect(await texts(julian, 'vercel:user:u_sam')).toEqual(['@[vercel:user:u_sam] can you look?', 'over to @u_sam/claude', 'cc @[vercel:user:u_sam]'])
-    // Front gets what it names, as written: no saying that vercel:user:u_sam goes by u_sam.
-    expect(await texts(front, 'vercel:user:u_sam')).toEqual(['@[vercel:user:u_sam] can you look?', 'cc @[vercel:user:u_sam]'])
+    expect(await texts(julian, 'local:user:u_sam')).toEqual(['@[local:user:u_sam] can you look?', 'over to @u_sam/claude', 'cc @[local:user:u_sam]'])
+    // Front gets what it names, as written: no saying that local:user:u_sam goes by u_sam.
+    expect(await texts(front, 'local:user:u_sam')).toEqual(['@[local:user:u_sam] can you look?', 'cc @[local:user:u_sam]'])
     expect(await texts(front, 'u_sam')).toEqual(['over to @u_sam/claude'])
   })
 
@@ -191,7 +187,7 @@ describe('a write-only source', () => {
     it(`gets back a retry as it landed, not what others added since (${middleware ? 'with' : 'without'} middleware)`, async () => {
       const board = await granting([intake], middleware ? { middleware } : {})
       const julian = caller(board.fetch, await personToken(), {})
-      const front = caller(board.fetch, await deploymentToken())
+      const front = caller(board.fetch, await repoToken())
       const sent = { channel: 'feedback/front', text: 'checkout is slow', id: 'feedback-checkout' }
       const posted = await front('POST', '/messages', sent)
       expect(posted.status).toBe(201)
@@ -213,9 +209,9 @@ describe('attachments', () => {
   it('are readable by their uploader, and where a message carrying them is', async () => {
     const { board, julian, front } = await setup([intake, www({ 'feedback/': ['post'], ci: ['read'] })])
     const ci = caller(board.fetch, await workflowToken())
-    const file = await upload(board, await deploymentToken(), 'repro steps')
+    const file = await upload(board, await repoToken(), 'repro steps')
     expect(file.status).toBe(201)
-    expect(await download(board, await deploymentToken(), file.id!)).toBe(200)
+    expect(await download(board, await repoToken(), file.id!)).toBe(200)
     expect(await download(board, await workflowToken(), file.id!)).toBe(404)
     // A file can't move from where its uploader put it into a channel someone else posts in.
     expect((await ci('POST', '/messages', { channel: 'feedback', text: 'mine now', attachments: [file.id] })).status).toBe(404)
@@ -297,7 +293,7 @@ describe('links', () => {
 
   it('show nothing of it on any route', async () => {
     const s = fakePlatform('slack')
-    const board = await granting([{ principals: [{ kind: 'project', project: 'prj_sync', environments: ['production'] }], can: { open: 'all', security: ['read'] } }], {
+    const board = await granting([{ principals: [{ kind: 'github', repository: 'acme/sync' }], can: { open: 'all', security: ['read'] } }], {
       sync: { slack: slack({ adapter: s.adapter }, channels({ C2: 'security' })) },
     })
     const webhook = (body: unknown) =>
@@ -311,7 +307,7 @@ describe('links', () => {
     // across channels, but a log can hold one from before, and a sync elsewhere that reads it can
     // import one.
     const permalink = `https://acme.slack.com/archives/C2/p${secret.replace('.', '')}`
-    const sync = caller(board.fetch, await deploymentToken('sync', 'prj_sync'))
+    const sync = caller(board.fetch, await repoToken('acme/sync'))
     expect((await sync('POST', '/watchers', { watch: {}, sync: [{ key: 'helpdesk', platform: 'slack' }] })).status).toBe(200)
     const snapshot = { author: 'Ada', text: 'the key is hunter2', createdAt: null, files: [] }
     const author = { id: 'helpdesk:user:U_JB', handle: 'jb', name: 'JB', avatar: null, isBot: false }
@@ -490,38 +486,6 @@ describe('schedules', () => {
     expect(messages).toEqual([])
   })
 
-  it('are sent by the latest deployment, under the grants as they are then, even while an earlier one still gets their timers', async () => {
-    const store = memory()
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
-    const deploy = (id: string) => {
-      vi.stubEnv('VERCEL_DEPLOYMENT_ID', id)
-      const queue = fakeQueue()
-      const deployed = testBoard({ store, scheduler: queue.scheduler })
-      vi.unstubAllEnvs()
-      return { queue, board: deployed, fetch: deployed.fetch }
-    }
-    const before = deploy('dpl_before')
-    await before.board.createGrant(www({ ci: ['post'] }))
-    expect((await caller(before.fetch, await workflowToken())('POST', '/schedules', { channel: 'ci', text: 'nightly: green', in: '1h' })).status).toBe(201)
-    const after = deploy('dpl_after')
-    const julian = async (method: string, path: string) => caller(after.fetch, await personToken())(method, path)
-    await julian('GET', '/me')
-    await vi.waitFor(() => expect(after.queue.timers).toHaveLength(1))
-
-    // The earlier deployment's timer sends nothing, though its creator may still post: the later one took the schedules over.
-    vi.setSystemTime(T0 + 61 * 60_000)
-    await before.queue.fire()
-    await settle()
-    expect((await julian('GET', '/messages?channel=ci')).body.messages).toEqual([])
-
-    await setWww(after.board, { ci: ['read'] })
-    await after.queue.fire()
-    await vi.waitFor(async () =>
-      expect((await julian('GET', '/schedules?all=1')).body.schedules).toMatchObject([{ state: 'canceled', sent: 0, canceled: { reason: 'revoked' } }]),
-    )
-    expect((await julian('GET', '/messages?channel=ci')).body.messages).toEqual([])
-  })
-
   it('are canceled by their creator, or by manage', async () => {
     const queue = fakeQueue()
     const board = await granting([www({ ci: ['post', 'read'] })], { scheduler: queue.scheduler })
@@ -553,7 +517,7 @@ describe('schedules', () => {
     }
     const payload = { channel: 'ci', re: null, text: 'nightly', labels: {}, noSync: false, first: T0, every: null, until: null, times: null, as }
     const event = { index: 1, type: 'schedule.created', createdAt: T0, payload } as unknown as Parameters<typeof foldSchedules>[1]
-    const state = foldSchedules({ byId: {}, takeover: null }, event)
+    const state = foldSchedules({ byId: {} }, event)
     expect(structuredClone(state)).toEqual(state)
   })
 
@@ -567,29 +531,20 @@ describe('schedules', () => {
     return schedule
   }
 
-  it('send from the board’s own code and its own production', async () => {
-    vi.stubEnv('VERCEL_ENV', 'production')
-    try {
-      for (const make of ['client', 'production'] as const) {
-        vi.setSystemTime(T0)
-        const queue = fakeQueue()
-        const board = testBoard({ scheduler: queue.scheduler })
-        if (make === 'client') await board.as('ops').schedule('ops', { text: 'from ops', in: '1h' })
-        else expect((await caller(board.fetch, await deploymentToken('board', PROJECT_ID))('POST', '/schedules', { channel: 'ops', text: 'from prod', in: '1h' })).status).toBe(201)
-        expect(await sendAndRead(board.fetch, queue), make).toMatchObject({ state: 'done', sent: 1 })
-      }
-    } finally {
-      vi.unstubAllEnvs()
-    }
+  it('send from the board’s own code', async () => {
+    vi.setSystemTime(T0)
+    const queue = fakeQueue()
+    const board = testBoard({ scheduler: queue.scheduler })
+    await board.as('ops').schedule('ops', { text: 'from ops', in: '1h' })
+    expect(await sendAndRead(board.fetch, queue)).toMatchObject({ state: 'done', sent: 1 })
   })
 
-  it('from before the board kept claims are re-checked from the principal ID', async () => {
-    vi.stubEnv('VERCEL_ENV', 'production')
+  it('from before the board kept claims are canceled for a run: its ID says nothing a grant can match', async () => {
     try {
       const sent: Record<string, unknown> = {}
       const callers = {
-        own: () => deploymentToken('board', PROJECT_ID),
-        byId: () => deploymentToken('marketing', 'prj_marketing'),
+        person: () => personToken(),
+        byId: () => repoToken('acme/marketing'),
         workflow: () => workflowToken(),
       }
       for (const [who, token] of Object.entries(callers)) {
@@ -609,7 +564,7 @@ describe('schedules', () => {
           )) as typeof log.append
         const queue = fakeQueue()
         const grants: GrantInput[] = [
-          { principals: [{ kind: 'project', project: 'prj_marketing', environments: ['production'] }], can: { '*': 'all' } },
+          { principals: [{ kind: 'github', repository: 'acme/marketing' }], can: { '*': 'all' } },
           www({ '*': 'all' }),
         ]
         const board = await granting(grants, { store, scheduler: queue.scheduler })
@@ -619,8 +574,8 @@ describe('schedules', () => {
         vi.setSystemTime(T0)
       }
       expect(sent).toEqual({
-        own: { sent: 1, reason: null },
-        byId: { sent: 1, reason: null },
+        person: { sent: 1, reason: null },
+        byId: { sent: 0, reason: 'revoked' },
         workflow: { sent: 0, reason: 'revoked' },
       })
     } finally {

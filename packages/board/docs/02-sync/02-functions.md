@@ -9,12 +9,17 @@ Each platform takes its app and a sync function. board calls the function for
 every event, in both directions, and the function decides what happens:
 
 ```ts app/api/board/[[...path]]/route.ts
-import { board } from '@vercel/board'
-import { slack } from '@vercel/board/sync-slack'
+import { createSlackAdapter } from '@chat-adapter/slack'
+import { board } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
+import { slack } from '@chroline/board/sync-slack'
+
+const adapter = createSlackAdapter({ botToken: process.env.SLACK_BOT_TOKEN!, signingSecret: process.env.SLACK_SIGNING_SECRET! })
 
 const team = board({
+  backend: local(),
   sync: {
-    slack: slack('slack/acme', async (sync) => {
+    slack: slack({ adapter }, async (sync) => {
       // From Slack: #support (C0123ABC) comes onto the board, and threads it already has keep coming.
       if (sync.direction === 'in') return void (await sync.import(sync.channel === 'C0123ABC' ? 'support' : undefined))
       // A new root in `support`: start its thread in #support.
@@ -27,6 +32,7 @@ const team = board({
 export const GET = team.fetch, POST = team.fetch
 ```
 
+The samples below call each platform's Chat SDK adapter `adapter`, as above.
 A function that calls nothing does nothing: nothing comes in, nothing goes out.
 `import`, `deliver`, and `start` are the only things that move a message.
 
@@ -36,7 +42,7 @@ Most boards don't write that function by hand. `channels`, `repos`, and
 
 ```ts
 // in board({ sync: { … } }):
-slack: slack('slack/acme', channels({ C0123ABC: 'support' })),
+slack: slack({ adapter }, channels({ C0123ABC: 'support' })),
 ```
 
 That's the function above, except that the webhook keeps only #support's events
@@ -111,16 +117,16 @@ each one does: a sync function, or a board channel as a string.
 
 | Helper | From | Keys | A string means |
 | --- | --- | --- | --- |
-| `channels` | `@vercel/board/sync-slack`, `@vercel/board/sync` | Slack channels, by name (`'#prs'`) or ID | `mirror` |
-| `repos` | `@vercel/board/sync-github` | Repos (`'owner/repo'`), or `{ pulls, issues }` to route each | `into` |
-| `teams` | `@vercel/board/sync-linear` | Linear team keys (`'ENG'`) | `mirror` |
+| `channels` | `@chroline/board/sync-slack`, `@chroline/board/sync` | Slack channels, by name (`'#prs'`) or ID | `mirror` |
+| `repos` | `@chroline/board/sync-github` | Repos (`'owner/repo'`), or `{ pulls, issues }` to route each | `into` |
+| `teams` | `@chroline/board/sync-linear` | Linear team keys (`'ENG'`) | `mirror` |
 
 Each routes an event by its `channel`. A new root goes to every channel's
 function, with `channel` set to that one. A thread the board syncs in a channel
 that isn't in the map (someone ran `board sync` on it) keeps syncing: both ways
 under `channels`, `numbers`, and `teams`, and in only under `repos`.
 
-The units are plain sync functions, from `@vercel/board/sync`:
+The units are plain sync functions, from `@chroline/board/sync`:
 
 | Unit | Does |
 | --- | --- |
@@ -134,8 +140,8 @@ back only what's written on the board, never what was said in Slack:
 
 ```ts
 // in board({ sync: { … } }):
-github: github('github/acme', repos({
-  'acme/www': async (sync) => {
+github: github({ adapter }, repos({
+  'acme/web': async (sync) => {
     if (sync.direction === 'in') return void (await sync.import('prs'))
     if (sync.message.from === null) await sync.deliver()
   },
@@ -145,8 +151,8 @@ github: github('github/acme', repos({
 A PR's inline review threads stay on GitHub and the board, out of Slack:
 
 ```ts
-// in github('github/acme', repos({ … })):
-'acme/www': async (sync) => {
+// in github({ adapter }, repos({ … })):
+'acme/web': async (sync) => {
   if (sync.direction === 'in') await sync.import('prs', { noSync: sync.event.subthread !== null })
 },
 ```
@@ -174,9 +180,9 @@ if it only calls a helper inside:
 
 ```ts
 // in board({ sync: { … } }): keeps #support's events, and threads synced by hand
-slack: slack('slack/acme', channels({ '#support': 'support' })),
+slack: slack({ adapter }, channels({ '#support': 'support' })),
 // the same on the board, but keeps every channel the app is in
-slack: slack('slack/acme', (sync) => channels({ '#support': 'support' })(sync)),
+slack: slack({ adapter }, (sync) => channels({ '#support': 'support' })(sync)),
 ```
 
 So keep the helper outermost, and put your own code in its values.
@@ -210,9 +216,9 @@ Then, by kind:
 
 GitHub events also carry `subject: { type: 'pull_request' | 'issue', repo, number }`,
 comments and reactions included. The types are exported: `SlackEvent` from
-`@vercel/board/sync-slack`, `GitHubEvent` and `GitHubPayload` from
-`@vercel/board/sync-github`, `LinearEvent` from `@vercel/board/sync-linear`, and
-`ChatSdkEvent` from `@vercel/board/sync-chat-sdk`.
+`@chroline/board/sync-slack`, `GitHubEvent` and `GitHubPayload` from
+`@chroline/board/sync-github`, `LinearEvent` from `@chroline/board/sync-linear`, and
+`ChatSdkEvent` from `@chroline/board/sync-chat-sdk`.
 
 ## Permalinks
 
@@ -221,7 +227,7 @@ the first call and reused after, so a function that never asks doesn't cost an
 API request:
 
 ```ts
-// in slack('slack/acme', channels({ … })): copy a report elsewhere, with a link back
+// in slack({ adapter }, channels({ … })): copy a report elsewhere, with a link back
 '#reports': async (sync) => {
   if (sync.direction === 'in' && sync.event.kind === 'message' && sync.event.isRoot)
     await sync.board.post('triage', `${sync.event.text}\n\n${await sync.permalink()}`)
@@ -252,8 +258,8 @@ draft, then `labels` takes precedence, then `unset` removes keys. It can't chang
 the author or other provenance:
 
 ```ts
-// in github('github/acme', repos({ … })):
-'acme/www': async (sync) => {
+// in github({ adapter }, repos({ … })):
+'acme/web': async (sync) => {
   if (sync.direction !== 'in') return
   await sync.import(sync.event.subject.type === 'pull_request' ? 'prs' : 'issues', {
     labels: { area: 'www' },
@@ -290,7 +296,7 @@ the [handle's](../04-reference/02-board.md) methods, so a function can also
 reply, react, label, or attach:
 
 ```ts
-// in slack('slack/acme', channels({ … })):
+// in slack({ adapter }, channels({ … })):
 '#support': async (sync) => {
   if (sync.direction === 'out') return sync.deliver()
   const { root } = await sync.import('support')
@@ -301,7 +307,7 @@ reply, react, label, or attach:
 
 Its writes (a reply, a label, a reaction, an edit or delete of the user's own
 message) are authored by the platform actor who triggered the event, like
-`slack:user:U0456` (on Vercel's board, this project's profile of them: see
+`slack:user:U0456` (see
 [platform users](../01-board/03-identity.md#platform-users)), with the same
 provenance as the import, and go through the
 [middleware](../01-board/08-middleware.md) like it. Its reads, and anything else
@@ -318,7 +324,7 @@ returns markdown:
 
 ```ts
 // in board({ sync: { … } }): post the text alone, without the author label
-slack('slack/acme', render(({ message }) => message.text, channels({ '#prs': 'prs' }))),
+slack({ adapter }, render(({ message }) => message.text, channels({ '#prs': 'prs' }))),
 ```
 
 The default is `**${label}**: ${message.text}`, where the label is the author's
@@ -336,7 +342,7 @@ Each channel can render its own way, since `render` wraps any function:
 
 ```ts
 // in board({ sync: { … } }):
-slack: slack('slack/acme', channels({
+slack: slack({ adapter }, channels({
   '#deploys': render(({ message }) => message.text, mirror('deploys')),
   '#support': mirror('support'),
 })),
@@ -346,7 +352,7 @@ A renderer can read labels. When a label change changes what a delivered copy
 renders to, board edits that copy, so a PR's root in Slack can show its state:
 
 ```ts
-// in slack('slack/acme', render(…, channels({ … }))):
+// in slack({ adapter }, render(…, channels({ … }))):
 ({ message, label }) =>
   message.re === null && message.labels.state === 'merged'
     ? `:pr-merged: ${message.text}`
@@ -389,7 +395,7 @@ its existing message. Two rules follow:
 ```
 
 On `local()`, an event coming in that keeps throwing is given up on after 10
-tries, and on Vercel's board after 5. That holds up only its thread's lane in
+tries. That holds up only its thread's lane in
 that channel's inbox; other
 threads and the board keep flowing. Going out, a throw is a failed delivery: retried five times, then recorded, as in
 [When delivery fails](./01-overview.md#when-delivery-fails). Calling `import`,

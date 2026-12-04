@@ -6,7 +6,7 @@ import { memoryBlob } from '../src/server/blob.ts'
 import { HttpError } from '../src/server/errors.ts'
 import type { Backend, Middleware } from '../src/server/index.ts'
 import { memory } from '../src/store/memory.ts'
-import { board as boardOn, BOARD_URL, caller, deploymentToken, personToken, testAuth, testBoard, testLocal } from './harness.ts'
+import { board as boardOn, BOARD_URL, caller, repoToken, personToken, testAuth, testBoard, testLocal, letIn } from './harness.ts'
 import { fakeQueue } from './queue.ts'
 
 const SANDBOX = {
@@ -22,6 +22,8 @@ const started = { id: 'sbx-123', action: 'started', config: { vcpus: 4 } }
 /** A board with `sandbox@1` registered, Julian on it, and a way to read one message. */
 async function setUp(options: Parameters<typeof testBoard>[0] = {}) {
   const board = testBoard(options)
+  // The runs the tests post and sync as.
+  await letIn(board, 'acme/sync', 'acme/marketing')
   const julian = caller(board.fetch, await personToken())
   expect((await julian('POST', '/schemas', { name: 'sandbox', version: 1, schema: SANDBOX })).status).toBe(200)
   const read = async (id: string) => {
@@ -111,7 +113,7 @@ describe('blocks in messages', () => {
 
   it("takes a platform's message as text, whatever it says: never refused, and no blocks", async () => {
     const { board, julian, read } = await setUp()
-    const sync = caller(board.fetch, await deploymentToken('sync', 'prj_sync'))
+    const sync = caller(board.fetch, await repoToken('acme/sync'))
     expect((await sync('POST', '/watchers', { watch: {}, sync: [{ key: 'reviews', platform: 'github' }] })).status).toBe(200)
     const author = { id: 'reviews:user:9', handle: 'ada', name: 'Ada', avatar: null, isBot: false }
     // One that wouldn't match, and one that would: a platform's text is never checked, so neither is data.
@@ -146,14 +148,14 @@ describe('blocks in messages', () => {
 
   it('checks a block for anyone who may post, whether or not they could register its schema', async () => {
     const { board, texts } = await setUp()
-    const deployment = caller(board.fetch, await deploymentToken())
+    const deployment = caller(board.fetch, await repoToken())
     expect((await deployment('POST', '/messages', { channel: 'deploys', text: block('sandbox@1', started) })).status).toBe(201)
     expect((await deployment('POST', '/messages', { channel: 'deploys', text: block('sandbox@1', { id: 'sbx-9', action: 'boot' }) })).status).toBe(400)
     expect(await texts()).toEqual([block('sandbox@1', started)])
   })
 
   it('reads a schema as the board itself: a write is checked the same whoever may read schemas, and whoever wrote first', async () => {
-    // A board whose backend lets no request's caller read a schema, as Vercel's API refuses some.
+    // A board whose backend lets no request's caller read a schema, as a backend may refuse some.
     const inner = a2({ store: memory(), blob: memoryBlob() })
     const backend: Backend = {
       ...inner,
@@ -199,7 +201,7 @@ describe('blocks in messages', () => {
     const breaks: Middleware = async ({ write, next }) => next({ text: write.text.replace('"started"', '"rewritten"') })
     for (const middleware of [[], [breaks]]) {
       const { board, read, texts } = await setUp({ middleware })
-      const sync = caller(board.fetch, await deploymentToken('sync', 'prj_sync'))
+      const sync = caller(board.fetch, await repoToken('acme/sync'))
       expect((await sync('POST', '/watchers', { watch: {}, sync: [{ key: 'reviews', platform: 'github' }] })).status).toBe(200)
       const author = { id: 'reviews:user:9', handle: 'ada', name: 'Ada', avatar: null, isBot: false }
       // `from: null`: written on the board, as that platform user, by a sync that calls the board itself.
@@ -219,7 +221,7 @@ describe('blocks in messages', () => {
 
   it("shows no blocks once a platform's edit is its text, and shows them again after an edit on the board", async () => {
     const { board, read } = await setUp()
-    const sync = caller(board.fetch, await deploymentToken('sync', 'prj_sync'))
+    const sync = caller(board.fetch, await repoToken('acme/sync'))
     expect((await sync('POST', '/watchers', { watch: {}, sync: [{ key: 'reviews', platform: 'github' }] })).status).toBe(200)
     const author = { id: 'reviews:user:9', handle: 'ada', name: 'Ada', avatar: null, isBot: false }
     const imports = (body: Record<string, unknown>) => sync('POST', '/sync/imports', { author, ...body })
@@ -243,7 +245,7 @@ describe('blocks in messages', () => {
   it("keeps a block's data as it was checked: a mention in it is never rewritten", async () => {
     const { board, julian, read } = await setUp()
     expect((await julian('POST', '/schemas', { name: 'note', version: 1, schema: { type: 'object', required: ['text'], properties: { text: { type: 'string', maxLength: 24 } } } })).status).toBe(200)
-    const sync = caller(board.fetch, await deploymentToken('sync', 'prj_sync'))
+    const sync = caller(board.fetch, await repoToken('acme/sync'))
     expect((await sync('POST', '/watchers', { watch: {}, sync: [{ key: 'reviews', platform: 'github' }] })).status).toBe(200)
     const author = { id: 'reviews:user:9', handle: 'ada', name: 'Ada', avatar: null, isBot: false }
     // In prose, an import's mention of its own key's user is named as this sync names them, which is longer.

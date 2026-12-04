@@ -100,10 +100,6 @@ const WALK: Record<RouteName, Walk> = {
     { method: 'POST', path: `/schedules/${secret.schedule}/cancel`, status: 404 },
     { method: 'POST', path: `/schedules/s${open.schedule}/cancel`, status: 403 },
   ],
-  // A board kept here runs no syncs of its own, so it has none to show or change, whoever asks.
-  createSync: () => [{ method: 'POST', path: '/syncs', body: { channel: 'secret', source: 'slack', slack: { app: 'slack/vercel', channel: '#secret' } }, status: 501 }],
-  syncs: () => ['', '?channel=secret'].map((query) => ({ method: 'GET' as const, path: `/syncs${query}`, status: 501 })),
-  removeSync: () => [{ method: 'POST', path: '/syncs/syn_1/remove', status: 501 }],
   // Tasks are threads: one it can't read isn't there, and where it only reads, it starts, claims, and changes none.
   tasks: () =>
     ['', '?state=all', '?channel=secret', '?owner=keeper', '?label=private'].map((query) => ({ method: 'GET' as const, path: `/tasks${query}`, status: 200, check: nothingFrom('tasks') })),
@@ -199,7 +195,7 @@ const WALK: Record<RouteName, Walk> = {
   ],
   revokeGrant: () => [{ method: 'POST', path: '/grants/g1/revoke', status: 403 }],
   // Schemas are the whole board's and hold no channel's messages: anyone the board let in reads them, and only manage at * registers one.
-  schemas: () => [{ method: 'GET', path: '/schemas', status: 200, check: (body) => expect(body.schemas.map((schema: any) => schema.id)).toEqual(['git-commit@1', 'vercel-deployment@1']) }],
+  schemas: () => [{ method: 'GET', path: '/schemas', status: 200, check: (body) => expect(body.schemas.map((schema: any) => schema.id)).toEqual(['git-commit@1']) }],
   schema: () => [{ method: 'GET', path: '/schemas/git-commit@1', status: 200 }],
   createSchema: () => [{ method: 'POST', path: '/schemas', body: { name: 'walker', version: 1, schema: { type: 'object' } }, status: 403 }],
   attachment: ({ secret }) => [{ method: 'GET', path: `/attachments/${secret.file}`, status: 404 }],

@@ -5,8 +5,8 @@ import { slack, slackFileName, type SlackClient } from '../src/sync/slack.ts'
 import { channels } from '../src/sync/fn.ts'
 
 /**
- * The real Slack adapter, single-workspace like the software factory (an async
- * bot token, as Vercel Connect gives it), downloading through a fake transport.
+ * The real Slack adapter, single-workspace with an async
+ * bot token, downloading through a fake transport.
  */
 function slackWith(served: Uint8Array, extra: Record<string, unknown> = {}) {
   const requests: { url: string; authorization: string | undefined }[] = []

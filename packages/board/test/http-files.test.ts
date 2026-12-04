@@ -2,12 +2,12 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { board } from '../src/server/index.ts'
 import { http as httpBackend } from '../src/backend-http/index.ts'
 import { memoryBlob, type BlobStore } from '../src/server/blob.ts'
-import { bearer, deploymentToken, testBoard } from './harness.ts'
+import { bearer, repoToken, testBoard } from './harness.ts'
 import { signingBlob } from './signing-blob.ts'
 
 const TEAM_URL = 'http://team.test/api/board'
 const PROJECT_URL = 'http://project.test/api/board'
-/** Vercel Functions' request limit, which the platform answers itself, in plain text, before the board sees it. */
+/** A serverless platform's request limit, which it answers itself, in plain text, before the board sees it. */
 const FUNCTION_LIMIT = 4.5 * 1024 * 1024
 
 const closers: (() => Promise<void>)[] = []
@@ -16,18 +16,18 @@ afterAll(async () => {
 })
 
 
-/** A project's board on http(), using a team's board on a2() behind Vercel Functions' request limit. */
+/** A board on http(), using a board on a2() behind a serverless platform's request limit. */
 async function setup(blob: BlobStore) {
   const team = testBoard({ url: TEAM_URL, blob })
-  // The support project's production deployments may do everything there.
-  await team.createGrant({ principals: [{ kind: 'project', project: 'prj_support', environments: ['production'] }], can: { '*': 'all' } })
+  // The support repository's runs may do everything there.
+  await team.createGrant({ principals: [{ kind: 'github', repository: 'acme/support' }], can: { '*': 'all' } })
   const limited = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init)
     const body = request.method === 'GET' ? null : await request.clone().arrayBuffer()
     if (body && body.byteLength > FUNCTION_LIMIT) return new Response('Request Entity Too Large\n\nFUNCTION_PAYLOAD_TOO_LARGE', { status: 413 })
     return team.fetch(request)
   }) as typeof globalThis.fetch
-  const backend = httpBackend(TEAM_URL, { fetch: bearer(limited, () => deploymentToken('support', 'prj_support', 'production', { audience: TEAM_URL })) })
+  const backend = httpBackend(TEAM_URL, { fetch: bearer(limited, () => repoToken('acme/support', { audience: TEAM_URL })) })
   closers.push(async () => backend.close())
   const project = board({ backend, url: PROJECT_URL })
   const video = new Uint8Array(Math.round(10.9 * 1024 * 1024)).fill(7)

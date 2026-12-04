@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, vi } from 'vitest'
 import { serve } from './http.ts'
-import { localBoard, personToken } from './harness.ts'
+import { letIn, localBoard, members, personToken } from './harness.ts'
 
 // The CLI end to end, shared by the cli*.test.ts files. They're split so vitest runs
 // them in parallel: each file serves a board of its own, with `useBoard()`.
@@ -29,12 +29,16 @@ vi.setConfig({ testTimeout: CLI_TIMEOUT })
 export function useBoard() {
   beforeAll(async () => {
     // No fixed URL: the board infers its own from requests, as when mounted.
-    server = await serve(localBoard({ url: undefined }).fetch)
+    // People who aren't its owner come from a host's verifier, as `memberToken()` names them.
+    const board = localBoard({ url: undefined, authenticate: members() })
+    // acme/web's runs read, post, react, label, and sync everywhere, as the tests' machine.
+    await letIn(board, 'acme/web')
+    server = await serve(board.fetch)
     url = `${server.origin}/api/board`
-    // Nothing of the board's or Vercel's from the shell running the suite, nor a coding agent's around it.
+    // Nothing of the board's from the shell running the suite, nor a coding agent's around it.
     const clean = Object.fromEntries(
       Object.entries(process.env).filter(
-        ([key]) => !/^(CLAUDE|CODEX|GROK|PI_|AI_AGENT|BOARD|VERCEL|ACTIONS_ID_TOKEN)/.test(key),
+        ([key]) => !/^(CLAUDE|CODEX|GROK|PI_|AI_AGENT|BOARD|ACTIONS_ID_TOKEN)/.test(key),
       ),
     )
     env = {

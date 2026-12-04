@@ -4,16 +4,23 @@ import {
   type DrainableServer,
   type SchedulerAppendTask,
 } from 'experimental-a2/server'
-import { waitUntil } from '../src/server/wait-until.ts'
+
+/** The work a fake queue started and that runs on after it's asked for, which `backgroundWork` waits for. */
+const running = new Set<Promise<unknown>>()
+const keep = (task: Promise<unknown>) => {
+  running.add(task)
+  const drop = () => void running.delete(task)
+  void task.then(drop, drop)
+}
 
 /** A queue that drains right away and holds timers until `fire` delivers the due ones. */
 export function fakeQueue() {
   let servers: DrainableServer[] = []
   const timers: SchedulerAppendTask[] = []
-  // A drain the queue starts runs on after it's asked for, as a function the queue invokes does: the
-  // platform keeps it, so `backgroundWork` waits for it with the rest.
+  // A drain the queue starts runs on after it's asked for, as a function the queue invokes does:
+  // `backgroundWork` waits for it.
   const drain = (contract: string, sessionId: string) =>
-    waitUntil(
+    keep(
       new Promise<void>((resolve) =>
         setTimeout(() => {
           const run = Promise.resolve(servers.find((s) => s.contract.name === contract)?.drain(sessionId))
@@ -49,7 +56,7 @@ export function fakeQueue() {
     timers,
     /**
      * Delivers every timer due by now, as the queue would: straight to the A2 server, or through
-     * `route`, a board's scheduler callback, the way Vercel Queues reaches a deployment.
+     * `route`, a board's scheduler callback, the way a queue reaches the process that mounts it.
      */
     async fire(route?: (request: Request) => Promise<Response>) {
       const due = timers.filter((t) => t.dueAt <= Date.now())
@@ -64,28 +71,15 @@ export function fakeQueue() {
 }
 
 /**
- * Keeps the work a board and A2 hand the platform to run on after a response, as Vercel's request
- * context does (`waitUntil`), so a test waits for that work to end instead of for time to pass: a
- * write's drain, the timer it arms, and a fake queue's drains. `stop` puts the global back.
+ * The work fake queues set off and that runs on after it's asked for: a write's drain, and what that
+ * drain sets off. A test waits for that work to end instead of for time to pass.
  */
 export function backgroundWork() {
-  const context = Symbol.for('@vercel/request-context')
-  const before = Reflect.get(globalThis, context) as unknown
-  const running = new Set<Promise<unknown>>()
-  const keep = (task: Promise<unknown>) => {
-    running.add(task)
-    const drop = () => void running.delete(task)
-    void task.then(drop, drop)
-  }
-  Reflect.set(globalThis, context, { get: () => ({ waitUntil: keep }) })
   return {
     /** Resolves once nothing kept is running: work that sets off more is waited for too, however long the machine takes. */
     async settled() {
       while (running.size > 0) await Promise.allSettled([...running])
     },
-    stop() {
-      if (before === undefined) Reflect.deleteProperty(globalThis, context)
-      else Reflect.set(globalThis, context, before)
-    },
+    stop() {},
   }
 }

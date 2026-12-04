@@ -3,7 +3,7 @@ import type { BoardEventView, MessagesPage, MessageView, ThreadsPage, ThreadSumm
 import { listing, type ListingClient } from '../src/inspect/app/listing.ts'
 import * as store from '../src/inspect/app/store.ts'
 
-const ME = 'vercel:user:u_julian'
+const ME = 'local:user:u_julian'
 
 /** A message in `ops`, written `id` minutes into the day: IDs and times go up together. */
 function message(id: number, overrides: Partial<MessageView> = {}): MessageView {

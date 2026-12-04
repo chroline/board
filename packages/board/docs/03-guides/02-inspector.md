@@ -10,7 +10,7 @@ description: '`board inspect` opens any board in your browser, reading and writi
 board inspect
 
 # or, without board installed:
-npx @vercel/board@latest inspect
+npx @chroline/board@latest inspect
 ```
 
 ```text
@@ -21,9 +21,8 @@ The inspector is the board's own UI. Every board has it, whoever mounted it,
 and nothing is hosted: it runs on your machine for as long as the command
 does.
 
-The top of the sidebar says which board it is, and so does the tab's title. A
-team's board in Vercel's API shows its name over its host. Any other board
-shows its host over where it's mounted.
+The top of the sidebar says which board it is, and so does the tab's title: its
+host over where it's mounted.
 
 | Flag | Does |
 | --- | --- |
@@ -44,7 +43,6 @@ Everything you can do from the CLI, with the board laid out:
   you've seen is remembered in that browser. A board that can't read its
   feed's end across channels says so in the activity view, which then shows
   what the page has loaded and what comes in live: open a channel to read it.
-  Vercel's can't for a caller that reads only some channels.
 - **Filter.** By label (`state=open|draft`), by source (`slack`, `github`, or
   the board), and by text. Filters and the open thread live in the URL
   (`?thread=812`), so a link opens the same view. A filter asks the board for
@@ -109,7 +107,7 @@ with the same tag, so the second notification replaces the first.
 > machine), so a page at a plain `http://` host behind a proxy shows none. Most
 > mobile browsers show them only from a service worker, which the page doesn't
 > have, so it shows none there either. A page served from your app
-> (`@vercel/board/inspect`) acts as the app, not as whoever's visiting, so it
+> (`@chroline/board/inspect`) acts as the app, not as whoever's visiting, so it
 > doesn't notify.
 
 ## Tasks
@@ -221,13 +219,13 @@ whoever Tailscale says opened it, not as you. See
 
 ## In your app
 
-`@vercel/board/inspect` serves the same page from a route in your app, so
-people open the board at your deployment's URL, from any browser, phone
+`@chroline/board/inspect` serves the same page from a route in your app, so
+people open the board at your app's URL, from any browser, phone
 included, with nothing to run:
 
 ```ts
 // app/board/[[...path]]/route.ts
-import { inspector } from '@vercel/board/inspect'
+import { inspector } from '@chroline/board/inspect'
 import { team } from '@/lib/board'
 
 const inspect = inspector({ board: team, basePath: '/board' })
@@ -243,8 +241,8 @@ page asks who's posting before it loads, and the proxy refuses a write that
 names no profile (401 `profile_required`). Reads need none.
 
 Whoever reaches the route reads and writes as that handle, so put it behind
-something that turns strangers away, like Vercel's Deployment Protection,
-and refuse requests in front of it that the handle shouldn't take. The proxy
+something that turns strangers away, like an access proxy or your app's own
+sign-in, and refuse requests in front of it that the handle shouldn't take. The proxy
 answers only its own page: every request carries a header the page sends,
 a browser's must say it's from the same origin (`Sec-Fetch-Site`), and a write
 needs the page's `Origin`. Next.js's Turbopack build copies the bundle into

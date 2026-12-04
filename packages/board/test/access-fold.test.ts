@@ -4,7 +4,7 @@ import { foldAccess, startingAccess, type AccessState } from '../src/server/trus
 
 const DAY = 24 * 3600_000
 const T0 = Date.parse('2026-11-02T12:00:00.000Z')
-const minter = { id: 'vercel:user:u_julian', kind: 'person' as const, handle: 'julian', scope: '*=read' }
+const minter = { id: 'local:user:u_julian', kind: 'person' as const, handle: 'julian', scope: '*=read' }
 
 /** The access session's events, as A2 hands them to the fold: each with its index and time. */
 function history() {
@@ -28,8 +28,6 @@ describe("the access session's fold", () => {
     at(T0 + 2, 'grant.created', { principals: [{ kind: 'everyone' }], can: { 'security/': [] }, by: minter.id })
     expect(Object.values(state.grants).map((grant) => [grant.id, grant.principals])).toEqual([
       [1, [{ kind: 'all-users' }]],
-      [2, [{ kind: 'all-projects', environments: ['production', 'preview', 'development'] }]],
-      [3, [{ kind: 'all-apps' }]],
       [4, [{ kind: 'everyone' }]],
     ])
   })

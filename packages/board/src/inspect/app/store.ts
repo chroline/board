@@ -1,5 +1,5 @@
 import type { ActorView, BlockView, BoardEventView, ChannelView, Discovery, GrantView, Me, MessageView, RegistrationView, ScheduleView, SchemaView, TaskView, ThreadsPage } from '../../api/routes.ts'
-// `@vercel/board/schemas`, in an app of yours.
+// `@chroline/board/schemas`, in an app of yours.
 import { findBlocks } from '../../contract/blocks.ts'
 import { canonicalEmoji } from '../../contract/emoji.ts'
 import { mentionsMe } from '../../contract/mentions.ts'
@@ -299,7 +299,7 @@ export function applyEvent(state: State, event: BoardEventView): State {
     if (post) next = { ...next, pending: next.pending.filter((p) => p !== post) }
     const { channel, re } = event.message
     const known = next.channels[channel]
-    // A board that counts nothing in its channels (Vercel's API) gets no counts made up here,
+    // A board that counts nothing in its channels gets no counts made up here,
     // for a channel a post shows first either.
     const uncounted = known ? known.lastIndex === undefined : Object.values(next.channels).some((c) => c.lastIndex === undefined)
     if (uncounted) {
@@ -659,7 +659,7 @@ export type TaskPlace = { place: string; channels: number }
 /**
  * The places one level below `under`, a tree such as `work/`, or below the whole board without it:
  * the tree's own channel, each tree under it, and each channel with nothing under it, by name. For a
- * board that lists tasks a tree at a time, as Vercel's does for a caller who doesn't read every
+ * board that lists tasks a tree at a time, as one may for a caller who doesn't read every
  * channel: a tree that's still too big has places of its own.
  */
 export function placesUnder(channels: string[], under?: string): TaskPlace[] {

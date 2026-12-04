@@ -3,7 +3,7 @@ import { fakePlatform, withSlackClient } from './sync-fixtures.ts'
 import { slack, type SlackEvent } from '../src/sync/slack.ts'
 import { github, repos } from '../src/sync/github.ts'
 import { channels, into, mirror, render, routesOf, type Sync, type SyncFn } from '../src/sync/fn.ts'
-import { BOARD_URL, caller, personToken, testBoard } from './harness.ts'
+import { BOARD_URL, caller, localUserToken, testBoard } from './harness.ts'
 
 type Read = { id: number; text: string; re: number | null }
 
@@ -19,7 +19,7 @@ describe('sync functions', () => {
     const s = fakePlatform('slack')
     const seen: Sync<SlackEvent>['direction'][] = []
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter }, (sync) => void seen.push(sync.direction)) } })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     await webhookOf(board)('slack', { type: 'message', threadId: 'slack:C1:100', id: '100', text: 'hello', user: 'U_ADA' })
     await julian('POST', '/messages', { channel: 'firehose', text: 'a new root' })
     await vi.waitFor(() => expect(seen).toEqual(['in', 'out']))
@@ -33,13 +33,13 @@ describe('sync functions', () => {
     const loud = render(({ message }) => `LOUD ${message.text.toUpperCase()}`, mirror('dev'))
     const quiet = render(({ message }) => `(${message.text})`, mirror('ops'))
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter }, channels({ C1: loud, C2: quiet, C3: 'random' })) } })
-    const julian = caller(board.fetch, await personToken(), {})
+    const julian = caller(board.fetch, await localUserToken(), {})
     await julian('POST', '/messages', { channel: 'dev', text: 'deploy is out' })
     await julian('POST', '/messages', { channel: 'ops', text: 'disk at 90%' })
     await julian('POST', '/messages', { channel: 'random', text: 'lunch?' })
     await vi.waitFor(() => expect(s.channelPosts).toHaveLength(3))
     const sent = Object.fromEntries(s.channelPosts.map((post) => [post.channelId, JSON.parse(post.text).markdown]))
-    expect(sent).toEqual({ 'slack:C1': 'LOUD DEPLOY IS OUT', 'slack:C2': '(disk at 90%)', 'slack:C3': '**u_julian**: lunch?' })
+    expect(sent).toEqual({ 'slack:C1': 'LOUD DEPLOY IS OUT', 'slack:C2': '(disk at 90%)', 'slack:C3': '**julian**: lunch?' })
 
     // A reply renders the way its thread's channel does.
     const [root] = await read(julian, 'dev')
@@ -59,7 +59,7 @@ describe('sync functions', () => {
         }),
       },
     })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     await webhookOf(board)('github', {
       action: 'opened', repository: { full_name: 'acme/www' }, sender: { id: 42, login: 'ada' },
       pull_request: { number: 7, title: 'Add sync', html_url: 'https://github.com/acme/www/pull/7', draft: false, merged: false },
@@ -76,7 +76,7 @@ describe('sync functions', () => {
   it("keeps only the channels a helper routes in the inbox, and threads the board syncs", async () => {
     const s = fakePlatform('slack')
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter }, channels({ C1: 'firehose' })) } })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     const webhook = webhookOf(board)
     await webhook('slack', { type: 'message', threadId: 'slack:C9:900', id: '900', text: 'not ours', user: 'U_ADA' })
     await webhook('slack', { type: 'message', threadId: 'slack:C1:100', id: '100', text: 'ours', user: 'U_ADA' })
@@ -96,7 +96,7 @@ describe('sync functions', () => {
   it('keeps every event in the inbox for a function of your own, even one that calls a helper', async () => {
     const s = fakePlatform('slack')
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter }, (sync) => channels({ C1: 'firehose' })(sync)) } })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     const webhook = webhookOf(board)
     await webhook('slack', { type: 'message', threadId: 'slack:C9:900', id: '900', text: 'not ours', user: 'U_ADA' })
     await webhook('slack', { type: 'message', threadId: 'slack:C1:100', id: '100', text: 'ours', user: 'U_ADA' })
@@ -116,7 +116,7 @@ describe('sync functions', () => {
       await sync.deliver()
     }
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter }, twice) } })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     const root = (await julian('POST', '/messages', { channel: 'firehose', text: 'one root' })).body.message
     await vi.waitFor(() => expect(s.channelPosts).toHaveLength(1))
     await julian('POST', '/messages', { re: root.id, text: 'one reply' })
@@ -138,7 +138,7 @@ describe('sync functions', () => {
     }
     const s = fakePlatform('slack', withSlackClient({ conversations }, false))
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter, client: async () => ({ conversations }) as never }, channels({ '#support': into('support') })) } })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     const retry = async () => {
       await board.skipHold(board.servers[0]!, 'board')
       await board.servers[0]!.drain('board')
@@ -177,7 +177,7 @@ describe('sync functions', () => {
     }
     const s = fakePlatform('slack', withSlackClient({ conversations }, false))
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter, client: async () => ({ conversations }) as never }, channels({ '#support': into('support') })) } })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     const event = { type: 'message', threadId: 'slack:C9:900', id: '900', text: 'my refund?', user: 'U_ADA' }
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     // Nothing is stored while #support might be any channel: the platform is told to send it again.
@@ -205,7 +205,7 @@ describe('sync functions', () => {
     }
     const s = fakePlatform('slack', withSlackClient({ conversations }, false))
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter, client: async () => ({ conversations }) as never }, channels({ '#support': into('support') })) } })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     const root = (await julian('POST', '/messages', { channel: 'random', text: 'deploy is out' })).body.message
     await julian('POST', `/messages/${root.id}/sync`, { target: 'slack:C7:700.1' })
     const event = { type: 'message', threadId: 'slack:C7:700.1', id: '701', text: 'looks good', user: 'U_ADA' }
@@ -259,7 +259,7 @@ describe('sync functions', () => {
     const conversations = { list: vi.fn(list), info: vi.fn(async () => ({ channel: { id: 'C9', is_member: true } })), join: vi.fn() }
     const s = fakePlatform('slack', withSlackClient({ conversations }, false))
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter, client: async () => ({ conversations }) as never }, channels({ '#missing': into('support') })) } })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     const root = (await julian('POST', '/messages', { channel: 'random', text: 'deploy is out' })).body.message
     await julian('POST', `/messages/${root.id}/sync`, { target: 'slack:C9:900.1' })
     await julian('POST', '/messages', { re: root.id, text: 'rolling back' })
@@ -271,7 +271,7 @@ describe('sync functions', () => {
   it("never starts a thread back in the channel a root came from", async () => {
     const s = fakePlatform('slack')
     const board = testBoard({ sync: { slack: slack({ adapter: s.adapter }, channels({ C1: 'firehose', C2: 'firehose' })) } })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     await webhookOf(board)('slack', { type: 'message', threadId: 'slack:C1:100', id: '100', text: 'from C1', user: 'U_ADA' })
     await vi.waitFor(() => expect(s.channelPosts.map((post) => post.channelId)).toEqual(['slack:C2']))
     expect((await read(julian, 'firehose'))).toHaveLength(1)

@@ -4,7 +4,6 @@ dist
 *.tsbuildinfo
 .env*.local
 *.tgz
-.vercel
 .board/
 .next
 next-env.d.ts

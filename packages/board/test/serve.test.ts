@@ -8,7 +8,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { afterEach, describe, expect, it } from 'vitest'
 import { localHandle } from '../src/cli/serve.ts'
 import { localTokenFile } from '../src/client/node.ts'
-import { BOARD_URL, caller, personToken, testAuth, testBoard } from './harness.ts'
+import { BOARD_URL, caller, testAuth, testBoard, workflowToken } from './harness.ts'
 import { CLI, tmp } from './cli-harness.ts'
 
 async function issuer() {
@@ -38,8 +38,9 @@ describe('local auth', () => {
     for (const token of [await other.sign('julian'), await sign('julian', 'http://elsewhere/api/board'), await sign('../root')])
       expect((await caller(board.fetch, token)('GET', '/me')).status).toBe(401)
     expect((await caller(testBoard().fetch, await sign('julian'))('GET', '/me')).status).toBe(401)
-    // The board's own Vercel people still get in alongside.
-    expect((await caller(board.fetch, await personToken())('GET', '/me')).status).toBe(200)
+    // A GitHub Actions run its grants name still gets in alongside.
+    await board.createGrant({ principals: [{ kind: 'github', repository: 'acme/web' }], can: { '*': ['read'] } })
+    expect((await caller(board.fetch, await workflowToken())('GET', '/me')).status).toBe(200)
   })
 
   it('turns OS usernames into handles', () => {
@@ -59,7 +60,7 @@ async function setup() {
   await mkdir(join(project, '.git'))
   await writeFile(join(project, '.git', 'HEAD'), 'ref: refs/heads/main\n')
   const clean = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !/^(CLAUDE|CODEX|GROK|PI_|AI_AGENT|CURSOR_AGENT|BOARD|VERCEL|ACTIONS_ID_TOKEN)/.test(key)),
+    Object.entries(process.env).filter(([key]) => !/^(CLAUDE|CODEX|GROK|PI_|AI_AGENT|CURSOR_AGENT|BOARD|ACTIONS_ID_TOKEN)/.test(key)),
   )
   const env = { ...clean, HOME: await tmp('serve-home-'), XDG_CONFIG_HOME: await tmp('serve-config-') }
   return { project, env }
@@ -469,7 +470,7 @@ describe('board serve', () => {
 
       const noOne = await vb(project, { ...elsewhere, BOARD_URL: `http://${unnamed}/api/board` }, ['whoami'])
       expect(noOne.code).toBe(1)
-      expect(noOne.stderr).toContain("doesn't know who you are without one")
+      expect(noOne.stderr).toContain("doesn't know who you are without a token")
       expect(noOne.stderr).toContain('BOARD_TOKEN')
       serving.child.kill('SIGINT')
       expect(await serving.exited).toBe(0)

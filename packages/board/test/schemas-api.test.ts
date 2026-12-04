@@ -5,16 +5,16 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { caller, personToken, testBoard } from './harness.ts'
 
-// What `@vercel/board/schemas` gives a server that keeps a board itself, as Vercel's API does: the
+// What `@chroline/board/schemas` gives a server that keeps a board itself: the
 // board's own rules, from the package it installs.
 
 const require = createRequire(import.meta.url)
-const entry = require.resolve('@vercel/board/schemas')
+const entry = require.resolve('@chroline/board/schemas')
 const rules = () => import(pathToFileURL(entry).href) as Promise<typeof import('../src/schemas/index.ts')>
 
 const SANDBOX = { type: 'object', required: ['id', 'action'], properties: { id: { type: 'string' }, action: { enum: ['started', 'stopped'] } } }
 
-describe('@vercel/board/schemas', () => {
+describe('@chroline/board/schemas', () => {
   it('ships with nothing to import, so a server loads the rules and nothing else of board', async () => {
     expect(entry).toMatch(/dist\/schemas\.mjs$/)
     const seen = new Set<string>()

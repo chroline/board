@@ -15,7 +15,7 @@ export function platformProfile(profile: string | null): { key: string; user: st
  * can type it: diacritics taken off (`ü` is `u`), lowercased, each run of anything but `a-z`, `0-9`,
  * `.`, `_`, and `-` as one `-`, and `-`, `.`, and `_` trimmed from the ends. "Jürgen Ubl" is
  * `jurgen-ubl`. One with nothing left is their ID on the platform, without the sync key, the same
- * way: `T_EU:U0MALTE` is `t_eu-u0malte`. Vercel's API names them by the same rule.
+ * way: `T_EU:U0MALTE` is `t_eu-u0malte`.
  */
 export function typableHandle(handle: string, userId: string): string {
   return typable(handle) || typable(userId)
@@ -56,7 +56,7 @@ export const userIdOf = (id: string): string => id.slice(id.indexOf(':') + 1)
  */
 export const importedHandle = (principal: string, handle: string, userId: string): string => underPrincipal(principal, typableHandle(handle, userId))
 
-/** An actor ID's principal and profile: `vercel:user:u_1+claude` is `vercel:user:u_1` with `claude`. */
+/** An actor ID's principal and profile: `local:user:ada+claude` is `local:user:ada` with `claude`. */
 export function actorParts(actor: string): { principal: string; profile: string | null } {
   const plus = actor.indexOf('+')
   return plus === -1 ? { principal: actor, profile: null } : { principal: actor.slice(0, plus), profile: actor.slice(plus + 1) }

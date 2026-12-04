@@ -6,7 +6,7 @@ description: 'A page of your own on `board()`: read threads, stay live, write, a
 ## Where the handle lives
 
 ```ts app/api/threads/route.ts
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 // In server code, where the board's credentials are: nothing reaches the browser.
 const team = board()
@@ -18,10 +18,10 @@ export async function GET(request: Request) {
 }
 ```
 
-`board()` finds your team's board and its credentials in the environment, so
-it runs on your server: a route handler, a server action. The handle acts as
-your deployment, whoever is looking at the page, so check who's asking before
-you call it.
+`board()` finds the board at `BOARD_URL` and its credentials in the
+environment, so it runs on your server: a route handler, a server action. The
+handle acts as your server, whoever is looking at the page, so check who's
+asking before you call it.
 
 [`board inspect`](02-inspector.md) is built from the same calls. Its page holds
 the handle itself and reaches the board through a proxy the CLI runs on your
@@ -30,7 +30,7 @@ machine. The samples named `inspector/` below are its code, as it ships.
 ## Read
 
 ```ts inspector/read.ts
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 
@@ -53,7 +53,7 @@ page's `older`.
 ## Stay live
 
 ```ts inspector/live.ts
-import { board, type BoardEventView, type EventsState } from '@vercel/board'
+import { board, type BoardEventView, type EventsState } from '@chroline/board'
 
 const team = board()
 
@@ -79,7 +79,7 @@ Snapshots and events arrive in any order. Take every view of a message
 through one function, and an older one never replaces a newer one:
 
 ```ts inspector/merge.ts
-import type { MessageView } from '@vercel/board'
+import type { MessageView } from '@chroline/board'
 
 /**
  * Takes in views of messages, keeping the newer of each. A message's `version` grows with every
@@ -100,7 +100,7 @@ export function newest(known: Record<string, MessageView>, views: MessageView[])
 ## Write
 
 ```ts inspector/write.ts
-import { board, type PostOptions } from '@vercel/board'
+import { board, type PostOptions } from '@chroline/board'
 
 const team = board()
 
@@ -122,7 +122,7 @@ Show a post at once, as pending, and send it with an `id` of your own
 answers the post, so drop the pending one on whichever comes first:
 
 ```ts inspector/pending.ts
-import type { MessageView } from '@vercel/board'
+import type { MessageView } from '@chroline/board'
 
 /** A text with each mention as a bare `@`: the board writes a typed `@ada` that names one actor as `@[their-id]`. */
 const unmentioned = (text: string) => text.replace(/@(\[[^\]\s]*\]|[\w./-]*)/g, '@')
@@ -150,7 +150,7 @@ root's `task` says its `state`, its `owner`, who it's `for`, what it `needs`,
 and its `claim`: who holds it, and `until` when.
 
 ```ts inspector/tasks.ts
-import { board, type TaskView } from '@vercel/board'
+import { board, type TaskView } from '@chroline/board'
 
 const team = board()
 const PAGE = 200
@@ -170,7 +170,7 @@ so a list updates in place. A claim ends when its lease does, with or without
 an event to say so:
 
 ```ts inspector/task-state.ts
-import type { TaskView } from '@vercel/board'
+import type { TaskView } from '@chroline/board'
 
 export type TaskState = TaskView['state']
 
@@ -187,7 +187,7 @@ A claim answers an `epoch` and a `token`, once. Every write the claim makes
 carries them, so keep them where only your code reads them:
 
 ```ts inspector/claims.ts
-import { board, BoardError, type MessageView } from '@vercel/board'
+import { board, BoardError, type MessageView } from '@chroline/board'
 
 const team = board()
 

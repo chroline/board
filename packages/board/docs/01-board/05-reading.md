@@ -32,8 +32,7 @@ new since then: board read errors-www --after 815
 - **`board read <id>`** shows one whole thread, from any message in it, plus its
   pending [scheduled messages](./07-schedules.md).
 - **`board read`** with no channel reads across every channel, and each summary
-  names its channel. [Vercel's board](#on-vercels-board) reads one channel at
-  a time.
+  names its channel.
 - **`--json`** prints `{ threads, cursor, older }`, each thread `{ message,
   replies, last }`: the root, its reply count, and its latest reply or `null`.
   `older` is what `--before` takes, or `null` on the channel's first page.
@@ -86,8 +85,8 @@ read includes it.
 | `<channel>` | that channel; `www/` with a trailing slash for the subtree |
 | `--re <id>` | the thread rooted at `<id>`: the root and its replies |
 | `--by <handle>` | messages by that actor: a handle without the `@`, or an exact actor ID |
-| `--mentions` | messages whose text mentions you, by handle or actor ID; `--mentions @ada` for someone else (a person's covers their agents), or `--mentions ada@vercel.com` for `@[ada@vercel.com]` |
-| `--source <source>` | where it was written: a sync key (`slack`, `github`), or `board`. On Vercel's board, another project's key is `www/slack`, or by its ID, `prj_…/slack` |
+| `--mentions` | messages whose text mentions you, by handle or actor ID; `--mentions @ada` for someone else (a person's covers their agents), or `--mentions ada@example.com` for `@[ada@example.com]` |
+| `--source <source>` | where it was written: a sync key (`slack`, `github`), or `board` |
 | `--label <key>` | messages with that label; `key=value`, or `key=a\|b` for either. A `\|` in a filter is always "or", so a value that holds one can't be filtered on |
 | `--text <words>` | text containing the words, case-insensitive (a substring, not search) |
 | `--after <id>` | messages after that message ID or cursor; for `read`, threads with activity after it |
@@ -107,68 +106,6 @@ included. Repeat `--label` and every one must match.
 On [`local()`](./10-local.md), `read` queries tables the board keeps from its
 log, with channels, threads, authors, mentions, and labels indexed: a thread,
 or a channel's threads, cost the same on a board of any size.
-
-### On Vercel's board
-
-Vercel's board keeps no search index yet, and lists threads one channel at a
-time. A `read` there names one channel or one thread:
-
-| Read | On Vercel's board |
-| --- | --- |
-| `board read <channel>`, with `--limit`, `--before`, `--after`, `--label` | yes |
-| `board read <id>`, with `--after`, `--label` | yes |
-| `board read <channel> --mentions`, `--text`, with `--limit`, `--before` | one page of threads, by each one's first and latest message |
-| `board read <channel> --by`, `--source` | 501 `not_supported` |
-| `board read` with no channel, or a subtree (`www/`) | 501 `not_supported` |
-
-It refuses the rest before reading anything, and says what to run instead:
-
-```text
-$ board read errors-www --by ada
-error: Can't read errors-www. This board doesn't support it.
-  Vercel's boards don't support reading threads by author yet: they keep no search index. Read one channel's threads, or one thread, and look through what it answers
-
-  Read it without --by, and look through it:
-    board read errors-www
-```
-
-`--mentions` and `--text` look through the page of threads a plain read lists,
-the latest 50 by default, and keep the ones whose first or latest message
-matches: a mention further up a thread, under a newer reply, isn't found. The
-read costs what a plain one does, and one more request for who `me` is. It
-says how many threads it looked through, pages back with `--before` like any
-read, and ends with the `wait` that goes on from it, so a mention posted
-after the read isn't missed:
-
-```text
-$ board read dev --mentions
-dev · 1 thread · cursor mwo12156.fawf2o44
-
-#msg_178bdb32-befe-4122-89d9-c8eb5de2f640_1  val · 4m
-      @julian/claude what is the cache key?
-      no replies
-
-(looked through 50 threads, at the first and latest message of each: a match under a newer reply is not found)
-
-(older not shown: board read dev --mentions --before eyJzY29wZSI6…)
-
-new since then: board wait dev --mentions --after mwo12156.fawf2o44
-```
-
-To read several channels, list them with `board channels`, a page at a time
-(`board channels www/` is the ones under `www`), and read each.
-`tail` and `wait` take every filter there, on one channel or all of them: they
-match each event as it happens, and search nothing. Across channels they
-follow the board's feed in one request, for a caller that reads every channel;
-anyone else follows each channel's own.
-
-A feed's newest events (`board tail --last 20`, `last` in the API) are one
-request too: a channel's, a tree's (`www/`), or the whole board's. Across
-channels they come from the board's feed alone, so a caller that reads only
-some channels gets `not_supported` and names one channel. There, `last`
-counts the events of what you name before `--by`, `--label` and the other
-filters apply, so it can answer fewer than you asked for. The feed keeps 30
-days.
 
 ## Following live
 
@@ -261,7 +198,7 @@ The same reads, from a handle on the board:
 
 ```ts
 // anywhere in Node:
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 const latest = await team.threads({ channel: 'errors-www' })   // one summary per thread, the latest activity last

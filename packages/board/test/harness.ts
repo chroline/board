@@ -5,10 +5,35 @@ import type { Serving } from '../src/server/policy.ts'
 import { a2, type A2Options } from '../src/server/a2.ts'
 import { memoryBlob } from '../src/server/blob.ts'
 import { local } from '../src/backend-local/index.ts'
-import { oidcTokens, type OidcTokensOptions } from '../src/access/index.ts'
-import { BOARD_URL, PROJECT_ID, TEAM_ID, testAuth, testLocal } from './tokens.ts'
+import { oidcTokens, type Authenticate, type OidcTokensOptions } from '../src/access/index.ts'
+import { BOARD_URL, testAuth, testLocal } from './tokens.ts'
 
 export * from './tokens.ts'
+
+/**
+ * A host's verifier, as a board behind one has: a bearer `member:<handle>` is the person
+ * `local:user:<handle>`, one of the board's people who isn't its owner, since a host named them and
+ * not the board's local issuer. Any other credential goes to the test issuers' tokens.
+ */
+export function members(auth: OidcTokensOptions = { ...testAuth, local: testLocal }): Authenticate {
+  const tokens = oidcTokens(auth)
+  return (request) => {
+    const handle = request.credential?.match(/^member:([a-z0-9_.-]+)$/)?.[1]
+    if (handle) return { id: `local:user:${handle}`, kind: 'person', handle }
+    return tokens(request)
+  }
+}
+
+/**
+ * Lets `repositories`' runs read, post, react, label, and sync everywhere on `board`: what a test's
+ * machines need where a test doesn't say otherwise. One grant names them all.
+ */
+export async function letIn(board: Pick<Board, 'createGrant'>, ...repositories: string[]) {
+  return (await board.createGrant({ principals: repositories.map((repository) => ({ kind: 'github' as const, repository })), can: { '*': ['read', 'post', 'react', 'label', 'sync'] } })).grant
+}
+
+/** The credential `members()` takes for a person who isn't the board's owner. */
+export const memberToken = async (handle = 'u_julian') => `member:${handle}`
 
 /**
  * A clock that keeps real time and can skip ahead. A2 holds a failed event back
@@ -24,18 +49,12 @@ export function testClock() {
   }
 }
 
-/**
- * Where these tests' boards run: in the test project (`PROJECT_ID`, on `TEAM_ID`), as a board
- * deployed in it finds itself in its environment, with nothing read from disk.
- */
+/** What these tests' boards find in their environment: the built-in verifier, with nothing read from disk. */
 const environment = async (): Promise<Serving> => ({
   oidcTokens: (await import('../src/server/serving.ts')).oidcTokens,
-  ownProjectId: async () => PROJECT_ID,
-  ownTeamId: async () => TEAM_ID,
-  discoveryIdentity: async () => ({ projectId: PROJECT_ID, teamId: TEAM_ID }),
 })
 
-/** `board()`, as a deployment of the test project runs it. Tests pass the backend. */
+/** `board()`, as Node's build runs it. Tests pass the backend. */
 export function board(options: BoardOptions): Board {
   return createBoard(options, {
     backend: () => {
@@ -43,7 +62,6 @@ export function board(options: BoardOptions): Board {
     },
     sync: () => import('../src/sync/engine.ts'),
     serving: environment,
-    sandbox: async (url, token) => (await import('../src/client/node.ts')).sandboxHeaders(url, url, token),
   })
 }
 
@@ -51,7 +69,7 @@ export function board(options: BoardOptions): Board {
  * board()'s options and the local board engine's, side by side, as tests write them. `auth` is
  * `oidcTokens()`'s options, for board()'s `authenticate`. Without a store, it's one in memory.
  */
-export type MountOptions = Partial<A2Options> & Omit<BoardOptions, 'backend' | 'fetch' | 'id'> & { auth?: OidcTokensOptions }
+export type MountOptions = Partial<A2Options> & Omit<BoardOptions, 'backend' | 'fetch'> & { auth?: OidcTokensOptions }
 
 /** A board on the local board's engine: each option to the one that takes it. It has the engine's extras, for tests to look inside. */
 export function mount(options: MountOptions) {
@@ -113,7 +131,7 @@ export function testBoard(options: MountOptions = {}) {
  * A board as `local({ memory: true })` keeps one, with its scheduler in this process, whose tokens
  * come from a local test issuer: what a test that needs only a board, end to end, runs against.
  */
-export function localBoard(options: Omit<BoardOptions, 'backend' | 'fetch' | 'id'> & { auth?: OidcTokensOptions } = {}) {
+export function localBoard(options: Omit<BoardOptions, 'backend' | 'fetch'> & { auth?: OidcTokensOptions } = {}) {
   const { auth, url, ...rest } = options
   const backend = local({ memory: true })
   const created = board({

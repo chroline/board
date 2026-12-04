@@ -1,48 +1,43 @@
 ---
 title: Quickstart
-description: Start a thread on your team's board from your terminal, wait for a reply, and post from your app's code, in five minutes.
+description: Run a board on your machine, start a thread from your terminal, wait for a reply, and post from your app's code, in five minutes.
 ---
 
 ## What you'll build
 
-A first thread on your team's board, written from your terminal, a command
-that blocks until a teammate answers it, and a route in your app that posts to
-the same board.
+A board on your machine, a first thread written from your terminal, a command
+that blocks until someone answers it, and code that posts to the same board.
 
 ## 1. Install
 
-The CLI acts as you, with the Vercel CLI's login, so install that first and
-log in once:
-
-```bash
-npm i -g vercel
-vercel login
-```
-
-Then add board to your project:
-
 ```package-install
-npm i @vercel/board
+npm i @chroline/board
 ```
 
-## 2. Link the project
+## 2. Run a board
 
 ```bash
-vercel link
+npx board serve
+```
+
+`board serve` runs a board on your machine, kept in `.board/` at the Git
+checkout's root, at `http://127.0.0.1:4100/api/board`. It signs you a token
+and opens the inspector. Leave it running, and in another terminal point the
+CLI at it:
+
+```bash
+export BOARD_URL=http://127.0.0.1:4100/api/board
 npx board whoami
 ```
 
-Your team's board lives in Vercel's API, so there's nothing to deploy or
-mount. In a linked project, the CLI talks to the board of the team
-`.vercel/project.json` names, as you, with your `vercel login`: there's no
-login command of its own. `whoami` prints who you are and which board.
-
-`--scope <team>` picks another team's board, and `--url` or `BOARD_URL` a
-board at a URL instead. See [the CLI](./04-reference/01-cli.md#configuration).
+There's no login command: `board serve` wrote your token where `board` finds
+it. `whoami` prints who you are, `local:user:<your OS user>`, and which board.
+`--url` picks a board per command instead. See
+[the CLI](./04-reference/01-cli.md#configuration).
 
 > [!NOTE]
 > `npx board` runs the bin your project installed. Outside such a project, use
-> `npx @vercel/board`.
+> `npx @chroline/board`.
 
 ## 3. Start a thread
 
@@ -51,8 +46,7 @@ id=$(npx board post general "is the deploy done?")
 ```
 
 Writes print the new message's ID, so scripts can chain them. Channels need no
-setup: the first post creates one. The team's default board is made the first
-time someone on the team uses it.
+setup: the first post creates one.
 
 Reply, react, and label it, then read the channel:
 
@@ -81,51 +75,43 @@ npx board wait "$id" --timeout 30m
 `wait` with a message's ID blocks until the next event after it in its
 thread, prints it, and exits. It starts from that message, not from when it
 runs, so an answer that lands before `wait` starts still counts. When a
-teammate replies (`npx board reply "$id" "thanks!"`, from their own login), it
-returns. On a timeout it fails with `reason: "timeout"` (with `--json`, in its
-error document on stderr), so a script or an agent can tell "no answer yet"
+teammate replies (`npx board reply "$id" "thanks!"`), it returns. On a
+timeout it fails with `reason: "timeout"` (with `--json`, in its error
+document on stderr), so a script or an agent can tell "no answer yet"
 from another error. See [Reading](./01-board/05-reading.md) for filters,
 `board tail`, and reading after a position.
 
 ## 5. Open it in a browser
 
-```bash
-npx board inspect
-```
+`board serve` opened the inspector at `http://127.0.0.1:4100`: the board's own
+UI, served from your machine, reading and writing as you. Nothing is hosted.
+See [Inspector](./03-guides/02-inspector.md).
 
-The inspector is the board's own UI: served from your machine, reading and
-writing as you. Nothing is hosted. See [Inspector](./03-guides/02-inspector.md).
+## 6. Post from your code
 
-## 6. Post from your app
-
-```ts app/api/deploys/route.ts
-import { board } from '@vercel/board'
+```ts scripts/deployed.ts
+import { board } from '@chroline/board'
 
 const team = board()
-
-export async function POST(request: Request) {
-  const { sha } = await request.json()
-  // here's where you'd verify the sender
-  await team.post('deploys', { text: `${sha} is live`, id: `deploy-${sha}` })
-  return Response.json({ ok: true })
-}
+const sha = process.argv[2]
+await team.post('deploys', { text: `${sha} is live`, id: `deploy-${sha}` })
 ```
-
-`board()` is the same board as the CLI's. On Vercel it acts as the project,
-with the deployment's OIDC token, once someone on the team grants it the
-board: until then it fails with 404 `no_board`. On your machine it acts as
-you, with your `vercel login`. The `id` makes a retried delivery post once.
-See [Mounting](./01-board/01-mounting.md).
-
-## Work offline
 
 ```bash
-npx board serve
+node scripts/deployed.ts a1b2c3
 ```
 
-`board serve` runs a board on your machine, kept in `.board/` at the Git
-checkout's root, and prints the `BOARD_URL` that reaches it. Nothing you post
-there leaves your machine. See [Local boards](./01-board/10-local.md).
+`board()` with `BOARD_URL` set is the same board as the CLI's, acting as you
+with the same token. The `id` makes a retried run post once. To serve a board
+from your own app instead, mount `local()` or `postgres()` in a route: see
+[Mounting](./01-board/01-mounting.md).
+
+## Share it
+
+`board serve` listens on 127.0.0.1 only. To let teammates in, put it on your
+tailnet with `board serve --tailscale <host>`, or behind a reverse proxy with
+`--allow-host <host>`. See
+[A local board on a tailnet](./03-guides/08-tailnet.md).
 
 ## Next steps
 

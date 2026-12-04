@@ -27,17 +27,17 @@ const page = {
 export default defineConfig([
   {
     entry: {
-      // `@vercel/board` has a `node` build, which finds boards and credentials in the environment and
+      // `@chroline/board` has a `node` build, which finds boards and credentials in the environment and
       // serves them, and a default one with nothing that needs Node, for browsers.
       index: 'src/server/index.default.ts',
       'index.node': 'src/server/index.ts',
       access: 'src/access/index.ts',
-      // `@vercel/board/schemas`: how a board checks a schema, a value, and a message's blocks, with no imports.
+      // `@chroline/board/schemas`: how a board checks a schema, a value, and a message's blocks, with no imports.
       schemas: 'src/schemas/index.ts',
       conformance: 'src/conformance/index.ts',
-      // `@vercel/board/backend-local`: a board kept in this process, Node only.
+      // `@chroline/board/backend-local`: a board kept in this process, Node only.
       'backend-local': 'src/backend-local/index.ts',
-      // `@vercel/board/backend-postgres`: a board on Postgres, Node only, with `pg` installed.
+      // `@chroline/board/backend-postgres`: a board on Postgres, Node only, with `pg` installed.
       'backend-postgres': 'src/backend-postgres/index.ts',
 
       sync: 'src/sync/index.ts',
@@ -46,14 +46,14 @@ export default defineConfig([
       'sync-github': 'src/sync/github.ts',
       'sync-linear': 'src/sync/linear.ts',
       cli: 'src/cli/bin.ts',
-      // `@vercel/board/cli`: the CLI for another one to embed, as `vercel board`, without `inspect`
+      // `@chroline/board/cli`: the CLI for another one to embed, without `inspect`
       // or `serve`.
       'cli-embedded': 'src/cli/embedded.ts',
-      // `@vercel/board/cli/commands`: the CLI's commands as data, for a host to render, with no imports.
+      // `@chroline/board/cli/commands`: the CLI's commands as data, for a host to render, with no imports.
       'cli-commands': 'src/cli/commands.ts',
-      // `@vercel/board/inspect`: the inspector as a route handler in your app, with its page beside it.
+      // `@chroline/board/inspect`: the inspector as a route handler in your app, with its page beside it.
       inspect: 'src/inspect/handler.ts',
-      // `@vercel/board/mcp`: the board as an MCP server. Node, loaded when `board mcp` runs.
+      // `@chroline/board/mcp`: the board as an MCP server. Node, loaded when `board mcp` runs.
       mcp: 'src/mcp/index.ts',
     },
     format: 'esm',

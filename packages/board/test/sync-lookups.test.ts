@@ -5,7 +5,7 @@ import { channels, mirror } from '../src/sync/fn.ts'
 import { envelope, type ProviderEvent } from '../src/sync/events.ts'
 import { SyncProvider, type ProviderPost, type Receive, type ResolvedTarget, type SyncContext } from '../src/sync/provider.ts'
 import { slack, type SlackClient } from '../src/sync/slack.ts'
-import { BOARD_URL, caller, personToken, testBoard, workflowToken } from './harness.ts'
+import { BOARD_URL, caller, localUserToken, testBoard, workflowToken } from './harness.ts'
 import { fakePlatform } from './sync-fixtures.ts'
 
 const author = { id: 'opaque:user:42', handle: 'ada', name: 'Ada', avatar: null, isBot: false }
@@ -48,7 +48,7 @@ async function setup() {
   const board = testBoard({ sync: { tickets: provider } })
   // The outsider's workflow may read only open.
   await board.createGrant({ principals: [{ kind: 'github', repository: 'acme/web' }], can: { open: ['read'] } })
-  const ada = caller(board.fetch, await personToken())
+  const ada = caller(board.fetch, await localUserToken())
   const outsider = caller(board.fetch, await workflowToken())
   const webhook = (body: unknown) => board.fetch(new Request(`${BOARD_URL}/webhooks/tickets`, { method: 'POST', body: JSON.stringify(body) }))
   return { provider, board, ada, outsider, webhook }
@@ -105,7 +105,7 @@ describe('where a thread is synced, and the message a platform link names', () =
     const first = new Opaque('tickets')
     const second = new Opaque('support')
     const board = testBoard({ sync: { first, second } })
-    const ada = caller(board.fetch, await personToken())
+    const ada = caller(board.fetch, await localUserToken())
     const root = (await ada('POST', '/messages', { channel: 'support', text: 'printer on fire' })).body.message.id
     await vi.waitFor(() => expect(second.posts).toHaveLength(1))
     expect(first.posts).toEqual([])
@@ -149,7 +149,7 @@ describe('a GitHub review comment, by its own link', () => {
   it("finds a reply in a review thread, which its link names only by the reply's ID, and the thread's first comment", async () => {
     const g = fakePlatform('github')
     const board = testBoard({ sync: { github: github({ adapter: g.adapter as never }, repos({ 'acme/www': 'dev' })) } })
-    const ada = caller(board.fetch, await personToken())
+    const ada = caller(board.fetch, await localUserToken())
     const webhook = (body: unknown, headers: Record<string, string> = {}) =>
       board.fetch(new Request(`${BOARD_URL}/webhooks/github`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }))
     await webhook(
@@ -175,7 +175,7 @@ describe('a GitHub review comment, by its own link', () => {
     const post = g.adapter.postMessage.bind(g.adapter)
     g.adapter.postMessage = async (thread, message) => ({ ...(await post(thread, message)), id: '400' })
     const board = testBoard({ sync: { github: github({ adapter: g.adapter as never }, repos({ 'acme/www': mirror('dev') })) } })
-    const ada = caller(board.fetch, await personToken())
+    const ada = caller(board.fetch, await localUserToken())
     const webhook = (body: unknown, headers: Record<string, string> = {}) =>
       board.fetch(new Request(`${BOARD_URL}/webhooks/github`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }))
     await webhook(
@@ -203,7 +203,7 @@ describe('a GitHub review comment, by its own link', () => {
 
   it('refuses a review thread as a target, and names the PR to sync instead', async () => {
     const board = testBoard({ sync: { github: github({ adapter: fakePlatform('github').adapter as never }, repos({ 'acme/www': 'dev' })) } })
-    const ada = caller(board.fetch, await personToken())
+    const ada = caller(board.fetch, await localUserToken())
     const root = (await ada('POST', '/messages', { channel: 'dev', text: 'rename the helper' })).body.message.id
     const refused = await ada('POST', `/messages/${root}/sync`, { target: 'github:acme/www:12:rc:345' })
     expect(refused.status).toBe(400)

@@ -8,12 +8,12 @@ import { conformance } from '../src/conformance/index.ts'
 import { postgres, type Scheduler } from '../src/backend-postgres/index.ts'
 import { parseSchema, schemaBody, SCHEMA_VERSION_KEY, stampedSchema } from '../src/store/postgres-db.ts'
 import { POSTGRES_SCHEMA } from '../src/store/postgres-schema.generated.ts'
-import { boardScheduler } from '../src/scheduler/vercel.ts'
+import { boardScheduler } from '../src/scheduler/queue.ts'
 import { fakeQueue } from './queue.ts'
 import { memoryBlob } from '../src/server/blob.ts'
 import { signingBlob } from './signing-blob.ts'
-import { bearer, board, BOARD_URL, personToken } from './harness.ts'
-import { caller, deploymentToken, testAuth, testLocal } from './tokens.ts'
+import { bearer, board, BOARD_URL, members, memberToken, repoToken, personToken } from './harness.ts'
+import { caller, testAuth, testLocal } from './tokens.ts'
 import { freshPool, freshPoolWithTables, POSTGRES, SCHEMA, TEST_DATABASE_URL } from './postgres-harness.ts'
 import type { PgPool } from '../src/store/postgres-db.ts'
 
@@ -83,20 +83,19 @@ describe("postgres()'s schema.sql over releases", () => {
 describe(`postgres(), on ${POSTGRES}`, () => {
   it('passes the whole conformance kit, schedules, tasks, and files included', async () => {
     const backend = postgres({ blob: memoryBlob(), pool: await freshPoolWithTables() })
-    const team = on(backend)
+    // As one of its people who isn't its owner, whom a lock can shut out.
+    const team = board({ backend, authenticate: members(), url: BOARD_URL })
     try {
       const withHeaders = (headers: Record<string, string>) =>
         over((request) => {
           for (const [name, value] of Object.entries(headers)) request.headers.set(name, value)
           return team.fetch(request)
-        }, () => personToken())
-      const report = await conformance(over(team.fetch, () => personToken()), { withHeaders })
-      // What local() skips too: a viewer's cap and an app, which it has neither of, a member under a lock, and grants across teams.
+        }, () => memberToken())
+      const report = await conformance(over(team.fetch, () => memberToken()), { withHeaders })
+      // What local() skips too: a viewer's cap, which it has none of, and a member under a lock.
       expect(report.checks.filter((check) => check.status !== 'passed').map((check) => [check.status, check.name])).toEqual([
-        ['skipped', 'caps a person by their team role, so a viewer reads but neither posts nor manages'],
-        ['skipped', 'names an app by its slug or client ID, keeps it by client ID, and every app as a group'],
+        ['skipped', 'caps a person by their role, so a viewer reads but neither posts nor manages'],
         ['skipped', 'lets a member grant on a pattern after a lock under it'],
-        ['skipped', 'lets a project on another team in, in its environments'],
       ])
       expect([...new Set(report.checks.map((check) => check.group))]).toEqual(['core', 'paging', 'search', 'schedules', 'tasks', 'grants', 'schemas', 'attachments', 'watchers', 'sync'])
     } finally {
@@ -125,9 +124,8 @@ describe(`postgres(), on ${POSTGRES}`, () => {
     }
   })
 
-  it("on Vercel, sends a scheduled message that came due while no instance ran, once the next one starts", async () => {
-    // Each instance of a deployment arms its pending sends again on its first call.
-    vi.stubEnv('VERCEL_DEPLOYMENT_ID', 'dpl_postgres_test')
+  it('sends a scheduled message that came due while no instance ran, once the next one starts', async () => {
+    // Each instance arms its pending sends again on its first call.
     const pool = await freshPoolWithTables()
     const before = postgres({ blob: memoryBlob(), pool })
     const first = on(before)
@@ -146,12 +144,10 @@ describe(`postgres(), on ${POSTGRES}`, () => {
       await vi.waitFor(async () => expect((await next.thread(root)).replies.map((m) => m.text)).toEqual(['did it land?']), { timeout: 10_000 })
     } finally {
       await after.close()
-      vi.unstubAllEnvs()
     }
   }, 20_000)
 
-  it('on Vercel with timers in the process, every new instance arms what is pending, since the last one took its timers with it', async () => {
-    vi.stubEnv('VERCEL_DEPLOYMENT_ID', 'dpl_postgres_restarts')
+  it('with timers in the process, every new instance arms what is pending, since the last one took its timers with it', async () => {
     const pool = await freshPoolWithTables()
     try {
       const first = postgres({ blob: memoryBlob(), pool })
@@ -182,7 +178,7 @@ describe(`postgres(), on ${POSTGRES}`, () => {
   it('says which file to apply to a database without its tables, and leaves a pool of yours open', async () => {
     const pool = await freshPool()
     const bare = postgres({ blob: memoryBlob(), pool })
-    await expect(on(bare).post('dev', 'hello')).rejects.toThrow("postgres: board's tables aren't in this database: apply node_modules/@vercel/board/sql/postgres/schema.sql")
+    await expect(on(bare).post('dev', 'hello')).rejects.toThrow("postgres: board's tables aren't in this database: apply node_modules/@chroline/board/sql/postgres/schema.sql")
     await bare.close()
     expect(await tables(pool)).toBe(0)
 
@@ -244,7 +240,7 @@ describe(`postgres(), on ${POSTGRES}`, () => {
     await pool.query("update board_meta set value = '0' where key = $1", [SCHEMA_VERSION_KEY])
     const backend = postgres({ blob: memoryBlob(), pool })
     try {
-      await expect(on(backend).post('dev', 'hello')).rejects.toThrow(`postgres: board's tables in this database are from an earlier release (version 0, this one needs ${POSTGRES_SCHEMA.version}): apply node_modules/@vercel/board/sql/postgres/schema.sql`)
+      await expect(on(backend).post('dev', 'hello')).rejects.toThrow(`postgres: board's tables in this database are from an earlier release (version 0, this one needs ${POSTGRES_SCHEMA.version}): apply node_modules/@chroline/board/sql/postgres/schema.sql`)
     } finally {
       await backend.close()
     }
@@ -427,9 +423,12 @@ describe(`postgres(), on ${POSTGRES}`, () => {
   it('registers the same watchers once, however many instances register them', async () => {
     const pool = await freshPoolWithTables()
     for (let instance = 0; instance < 3; instance++) {
-      // A deployment registers its watchers on each instance's first use: the same ones again write nothing.
+      // A process registers its watchers on each instance's first use: the same ones again write nothing.
       const backend = postgres({ pool, blob: memoryBlob() })
-      const v0 = caller(on(backend).fetch, await deploymentToken('v0', 'prj_v0', 'production'))
+      const team = on(backend)
+      // acme/v0's runs may read: a grant lets them in, made once.
+      if (instance === 0) await team.createGrant({ principals: [{ kind: 'github', repository: 'acme/v0' }], can: { '*': ['read'] } })
+      const v0 = caller(team.fetch, await repoToken('acme/v0'))
       expect((await v0('POST', '/watchers', { watch: { fix: { tail: 'dev' } } })).status).toBe(200)
       await backend.close()
     }

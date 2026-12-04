@@ -6,51 +6,22 @@ description: Mirror Slack channels into board channels, with threads, reactions,
 ## Configure it
 
 ```package-install
-npm i chat @chat-adapter/slack @vercel/connect
+npm i chat @chat-adapter/slack
 ```
 
-`slack(app, sync)` takes a [Vercel Connect](./01-overview.md#set-up-webhooks)
-connector and a [sync function](./02-functions.md). `channels` makes one from a map
-of Slack channels, by name (`'#prs'`) or ID (`'C0123ABC'`), to board channels
-(two-way mirrors) or functions of your own:
-
-```ts app/api/board/[[...path]]/route.ts
-import { board } from '@vercel/board'
-import { channels, slack } from '@vercel/board/sync-slack'
-
-const team = board({
-  sync: {
-    slack: slack('slack/acme', channels({
-      '#errors-www': 'errors-www',
-      C0123ABC: 'dev',
-    })),
-  },
-})
-export const GET = team.fetch, POST = team.fetch
-```
-
-From the connector name, board builds the Chat SDK adapter, and the Web API client
-it uses for name lookups, joining channels, avatars, links, and file deletion.
-
-| Thing | ID |
-| --- | --- |
-| A channel | `slack:C0123ABC` |
-| A thread, named by its root's `ts` | `slack:C0123ABC:1727000000.123456` |
-
-The prefix is the entry's key, so a second workspace keyed `acme` reads
-`acme:C0999XYZ:1727000000.123456`.
-
-### Your own adapter
-
-Without Connect, pass the options, with a Chat SDK Slack adapter that has the
-app's own secrets (`npm i chat @chat-adapter/slack`):
+`slack(app, sync)` takes the options, with a Chat SDK Slack adapter that has
+the app's own secrets, and a [sync function](./02-functions.md). `channels`
+makes one from a map of Slack channels, by name (`'#prs'`) or ID
+(`'C0123ABC'`), to board channels (two-way mirrors) or functions of your own:
 
 ```ts app/api/board/[[...path]]/route.ts
 import { createSlackAdapter } from '@chat-adapter/slack'
-import { board } from '@vercel/board'
-import { channels, slack } from '@vercel/board/sync-slack'
+import { board } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
+import { channels, slack } from '@chroline/board/sync-slack'
 
 const team = board({
+  backend: local(),
   sync: {
     slack: slack(
       {
@@ -59,12 +30,26 @@ const team = board({
           signingSecret: process.env.SLACK_SIGNING_SECRET!,
         }),
       },
-      channels({ '#prs': 'prs' }),
+      channels({
+        '#errors-web': 'errors-web',
+        C0123ABC: 'dev',
+      }),
     ),
   },
 })
 export const GET = team.fetch, POST = team.fetch
 ```
+
+board uses the adapter's Web API client for name lookups, joining channels,
+avatars, links, and file deletion.
+
+| Thing | ID |
+| --- | --- |
+| A channel | `slack:C0123ABC` |
+| A thread, named by its root's `ts` | `slack:C0123ABC:1727000000.123456` |
+
+The prefix is the entry's key, so a second workspace keyed `acme` reads
+`acme:C0999XYZ:1727000000.123456`.
 
 An adapter whose `botToken` is a function (minted per call) also needs a `client`
 resolver that returns the adapter's web client with a fresh token, or setup fails.
@@ -79,8 +64,7 @@ log names each channel mapped by name that the app isn't in; one mapped by ID
 isn't checked, since that would ask Slack about it.
 
 Name lookups list channels once and cache the result. Private channels show up by
-name only with `groups:read`; Vercel Connect's Slack app doesn't request it, so map
-a private channel by its ID. A name that doesn't resolve is skipped and retried at
+name only with `groups:read`; without it, map a private channel by its ID. A name that doesn't resolve is skipped and retried at
 most once a minute, while the other channels sync.
 
 ## What syncs
@@ -101,13 +85,13 @@ most once a minute, while the other channels sync.
   A Slack user's ID is enough: `@[slack:user:U0456]` posts as `<@U0456>` for
   someone the board hasn't met.
   An `@handle` that was never settled is text, and goes as written: Slack is
-  sent `@vercel/board` as that, and pings no one for it. A board
+  sent `@chroline/board` as that, and pings no one for it. A board
   message can mention someone by email, `@[ada@acme.com]`, which Slack looks
   up as it posts (it needs `users:read.email`), and posts as `ada@acme.com`
   when it finds no one. It looks up the first 10 emails a message names, and
   posts the rest as written. See
   [mentions](../01-board/03-identity.md#mentions).
-- **Other bots' messages,** from Sentry or Vercel alerts, sync like anyone's. Only
+- **Other bots' messages,** from Sentry or deploy alerts, sync like anyone's. Only
   the board's own posts are skipped.
 - **Typing:** `team.typing('812', 'running tests…')`, or
   `board typing 812 running tests…`, sets the thread's status in Slack, under the
@@ -118,29 +102,26 @@ most once a minute, while the other channels sync.
 
 A message whose author the board verified goes to Slack with them as its
 sender, and the `**name**: ` label it would open with is left out. That's
-everyone on Vercel's board, whose API names its accounts and projects itself.
-On a local board, it's everyone a credential named, since their handle and
-name are always that credential's word: a principal a Vercel or other OIDC
-token, or [your host's verifier](../01-board/01-mounting.md#callers-of-your-own) let in,
+everyone a credential named, since their handle and name are always that
+credential's word: a principal a local board's token, an OIDC token, or
+[your host's verifier](../01-board/01-mounting.md#callers-of-your-own) let in,
 writing as itself or through an agent or import
 (`clever-lemur via acme-agents`). The board's own code and its own sync's
 platform users keep the label, as a file upload does. A person posting as
-themselves is just their name (`Ada Lovelace` on Vercel's board, the handle
-your verifier gives them, or a Vercel login's user ID). Anything written on a
+themselves is just their name (the handle your verifier gives them, or
+`board serve`'s OS username). Anything written on a
 principal's behalf is `<name> via <principal>`: an agent (`claude via julian`),
-or a platform user another sync speaks for (`Malte via support (preview)`). A
+or a platform user another sync speaks for (`Malte via acme/support`). A
 message imported through another sync key keeps that key's platform after it:
-`Malte via support (preview) (slack)`, `Ada (github)`.
+`Malte via acme/support (slack)`, `Ada (github)`.
 
 Its avatar is the author's own picture when it's an https image Slack can show.
-An agent with the board's built-in avatar (an SVG, which Slack won't show) takes
-the Vercel avatar of the person it works for, looked up by their handle, so
-`claude via julian` shows Julian. A handle that's a user ID, all a Vercel login
-says, names no avatar. Without one, it keeps the app's icon.
+An agent with the board's built-in avatar (an SVG, which Slack won't show)
+keeps the app's icon, as does an author with no avatar.
 
 Slack shows at most 80 characters of a sender's name, so a longer one is cut
-before its end, and whose word it is (`via support (preview)`, `(slack)`, a
-deployment's own `(preview)`) stays whole. A name whose attribution alone wouldn't fit posts as the app with the
+before its end, and whose word it is (`via acme/support`, `(slack)`) stays
+whole. A name whose attribution alone wouldn't fit posts as the app with the
 label.
 
 This needs `chat:write.customize`, which the board checks once with `auth.test`.
@@ -148,29 +129,6 @@ Without it, every message posts as the app with the label, and so does a new
 thread whose root carries files, since a file upload can't set a sender. An
 edit leaves the label out only where Slack shows the message under its
 author's name, which it asks Slack only on an app that may name senders.
-
-## Vercel's deployments show as a table
-
-When [GitHub syncs too](./04-github.md#vercels-deployment-comment), Vercel's
-deployment comment on a pull request shows in Slack as the table Vercel posts
-on GitHub:
-
-| Column | Shows |
-| --- | --- |
-| Project | The project, linking to its page on Vercel |
-| Deployment | Its status beside its color (green for Ready, yellow for Building, red for Error), linking to the deployment's page |
-| Actions | A link to the preview, when there is one |
-| Updated | How long ago, which Slack keeps current |
-
-It's one message per pull request. Vercel edits its comment as builds move
-from Building to Ready, and the table is replaced in place. The deployments
-Vercel skipped are a line under it (`1 skipped: docs`), and a notification
-says the same in plain words (`web: Ready, docs: Building`).
-
-The message goes out as a line per deployment instead, as it does on other
-platforms, when Slack won't take the table, when a
-[renderer](./02-functions.md#render) of yours writes the deployments its
-own way, or when it goes out with files.
 
 ## Files
 
@@ -264,9 +222,10 @@ channels it maps. Private and Slack Connect channels are never joined. Without
 the option, a join answers 403 `join_disabled`.
 
 ```ts
-import { channels, slack } from '@vercel/board/sync-slack'
+import { channels, slack } from '@chroline/board/sync-slack'
 
-slack({ adapter: 'slack/acme', join: true }, channels({ '#prs': 'prs' }))
+// adapter: your Chat SDK Slack adapter, as in Configure it
+slack({ adapter, join: true }, channels({ '#prs': 'prs' }))
 ```
 
 | Answer | Why |
@@ -279,9 +238,7 @@ slack({ adapter: 'slack/acme', join: true }, channels({ '#prs': 'prs' }))
 
 ## Setup
 
-With Vercel Connect, create a Slack connector and attach its trigger to
-`/api/board/webhooks/slack` (see [webhooks](./01-overview.md#set-up-webhooks)).
-To create the app yourself:
+Create the app yourself (see [webhooks](./01-overview.md#set-up-webhooks)):
 
 1. Create a Slack app.
 2. Set its Event Subscriptions request URL to

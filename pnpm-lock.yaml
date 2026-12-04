@@ -12,12 +12,6 @@ importers:
         specifier: ^3.0.3
         version: 3.0.3
 
-  apps/preview-publisher:
-    dependencies:
-      '@vercel/board':
-        specifier: workspace:*
-        version: link:../../packages/board
-
   packages/board:
     dependencies:
       '@modelcontextprotocol/node':

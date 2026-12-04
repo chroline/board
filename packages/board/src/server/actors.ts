@@ -56,10 +56,9 @@ function profileOf(header: string | null): { profile: string | null; avatar: str
 }
 
 /**
- * The actor a caller writes as: its principal, plus the profile it claims (`vercel:user:u_123+claude`).
- * Its handle and name are what verified its principal said: a host's verifier's handle, a Vercel
- * login's user ID, a deployment's project (named with its environment outside production,
- * `support (preview)`). A profile's name and avatar are the ones it sends, under that handle.
+ * The actor a caller writes as: its principal, plus the profile it claims (`local:user:ada+claude`).
+ * Its handle and name are what verified its principal said: a host's verifier's handle, a local
+ * user's, a workflow's repository. A profile's name and avatar are the ones it sends, under that handle.
  */
 export function resolveActor(principal: Principal, claims: Claims): ResolvedActor {
   const profile = claims.profile?.toLowerCase() ?? null
@@ -69,7 +68,7 @@ export function resolveActor(principal: Principal, claims: Claims): ResolvedActo
     id,
     kind: profile === null ? principal.kind : 'agent',
     handle: profile === null ? principal.handle : `${principal.handle}/${profile}`,
-    name: claims.profile ?? (via.environment !== null && via.environment !== 'production' ? `${via.name} (${via.environment})` : principal.handle),
+    name: claims.profile ?? principal.handle,
     avatar: claims.avatar,
     ...(profile === null ? {} : { via }),
   }
@@ -92,16 +91,9 @@ export function ownedActor(principal: Principal, author: Author, actor: Actor): 
   return { ...actor, handle: named.handle, name: named.name, avatar: named.avatar, ...(named.via ? { via: named.via } : {}) }
 }
 
-/**
- * Who a profile of `principal` acts through, as the board shows it: a deployment by its project's name
- * and its environment, anyone else by their handle. A deployment's handle is its project's name in
- * every environment; one a board stored with its environment after it (`www@preview`) still shows as `www`.
- */
+/** Who a profile of `principal` acts through, as the board shows it: by its handle. */
 export function viaOf(principal: { id: string; handle: string }): Via {
-  const environment = /^vercel:project:[^:]+:([^:]+)$/.exec(principal.id)?.[1] ?? null
-  const suffix = `@${environment}`
-  const name = environment !== null && principal.handle.endsWith(suffix) && principal.handle.length > suffix.length ? principal.handle.slice(0, -suffix.length) : principal.handle
-  return { name, environment }
+  return { name: principal.handle, environment: null }
 }
 
 function isAvatarUrl(value: string): boolean {

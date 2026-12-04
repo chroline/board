@@ -6,12 +6,12 @@ import { describe, expect, it } from 'vitest'
 import { compileAccess, FULL_ACCESS, InvalidCan } from '../src/access/index.ts'
 import { caller, personToken, testBoard } from './harness.ts'
 
-// What `@vercel/board/access` gives a backend that decides access itself, as Vercel's API does.
+// What `@chroline/board/access` gives a backend that decides access itself.
 
 setFlagsFromString('--expose-gc')
 const gc = runInNewContext('gc') as () => void
 
-describe('@vercel/board/access', () => {
+describe('@chroline/board/access', () => {
   it('throws an InvalidCan, code invalid_can, for a can that does not parse', () => {
     for (const can of [{ 'feedback/*': ['post'] }, ['write'], { 'Not A Channel': ['read'] }] as never[]) {
       let thrown: unknown
@@ -46,12 +46,12 @@ describe('@vercel/board/access', () => {
   })
 })
 
-describe('parseCan, from @vercel/board/access', () => {
+describe('parseCan, from @chroline/board/access', () => {
   it("parses and refuses an x-board-can header exactly as the board does, from the package an app installs", async () => {
     // Resolved as an app resolves it, through the package's exports, to what the build put there.
     const require = createRequire(import.meta.url)
-    expect(require.resolve('@vercel/board/access')).toMatch(/dist\/access\.mjs$/)
-    const access = (await import(pathToFileURL(require.resolve('@vercel/board/access')).href)) as typeof import('../src/access/index.ts')
+    expect(require.resolve('@chroline/board/access')).toMatch(/dist\/access\.mjs$/)
+    const access = (await import(pathToFileURL(require.resolve('@chroline/board/access')).href)) as typeof import('../src/access/index.ts')
     const { fetch } = testBoard()
     const token = await personToken()
     const headers = [

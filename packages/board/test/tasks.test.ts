@@ -11,7 +11,7 @@ import { block } from '../src/contract/blocks.ts'
 import { foldMessages, type MessagesState } from '../src/contract/folds.ts'
 import { memory } from '../src/store/memory.ts'
 import { http } from '../src/backend-http/index.ts'
-import { board as projectBoard, BOARD_URL, caller, deploymentToken, personToken, testBoard, workflowToken } from './harness.ts'
+import { board as projectBoard, BOARD_URL, caller, repositoryId, repoToken, personToken, testBoard, workflowToken, letIn } from './harness.ts'
 import { fakeQueue } from './queue.ts'
 
 const SECOND = 1000
@@ -19,10 +19,10 @@ const MINUTE = 60 * SECOND
 const T0 = Date.parse('2026-10-07T12:00:00.000Z')
 const at = (ms: number) => new Date(T0 + ms).toISOString()
 
-const ADA = 'vercel:user:u_ada'
-const BO = 'vercel:user:u_bo'
-/** A deployment on the board's team: it reads, posts, and labels everywhere, and manages nothing. */
-const WEB = 'vercel:project:prj_web:production'
+const ADA = 'local:user:u_ada'
+const BO = 'local:user:u_bo'
+/** acme/deploys' runs: a grant lets them read, post, react, label, and sync everywhere, and manage nothing. */
+const WEB = `github:repo:${repositoryId('acme/deploys')}`
 /** acme/web's workflows: let in only where a test grants them. */
 const CI = 'github:repo:123456'
 
@@ -37,7 +37,18 @@ const fresh =
 
 const person = (board: Team, user: string, headers: Record<string, string> = {}) =>
   fresh(board.fetch, () => personToken(`u_${user}`), headers)
-const web = (board: Team, headers: Record<string, string> = {}) => fresh(board.fetch, () => deploymentToken('web', 'prj_web', 'production'), headers)
+/** The grant that lets acme/deploys in, made once per board. */
+const deploys = new WeakMap<Team, Promise<unknown>>()
+const web = (board: Team, headers: Record<string, string> = {}) =>
+  fresh(
+    board.fetch,
+    async () => {
+      if (!deploys.has(board)) deploys.set(board, letIn(board, 'acme/deploys'))
+      await deploys.get(board)
+      return repoToken('acme/deploys')
+    },
+    headers,
+  )
 const ci = (board: Team, headers: Record<string, string> = {}) => fresh(board.fetch, () => workflowToken(), headers)
 
 /** Lets acme/web's workflows do what `can` says, and nothing else. */
@@ -355,7 +366,7 @@ describe('a claim', () => {
     expect((await ada('POST', `/tasks/${id}/block`, { ...held, reason: 'x'.repeat(1000), kind: 'k'.repeat(64) })).body.task.task).toMatchObject({ state: 'blocked', blocked: { kind: 'k'.repeat(64) } })
 
     // A claim takes tasks from 32 owners beside its caller.
-    const owners = (count: number) => Array.from({ length: count }, (_, n) => `vercel:user:u_${n}`)
+    const owners = (count: number) => Array.from({ length: count }, (_, n) => `local:user:u_${n}`)
     await refused(await ada('POST', '/tasks/claim', { channel: 'work', from: owners(33) }), 'from: a claim takes tasks from at most 32 owners')
     expect((await ada('POST', '/tasks/claim', { channel: 'work', label: { step: 'none-has-this' }, from: owners(32) })).body).toEqual({ task: null })
   })
@@ -1074,14 +1085,12 @@ describe("a task's owner", () => {
 describe('a task assigned to a profile', () => {
   it("isn't taken by another principal whose own ID reads the same as that actor's", async () => {
     const { ada, board } = setup()
-    // An actor is its principal, then `+` and a profile. This principal's own ID ends that way: the
-    // same string as Ada's `fixer`, and nothing of hers.
+    // An actor is its principal, then `+` and a profile. A token whose own ID would end that way, the
+    // same string as Ada's `fixer`, is refused before it can claim anything.
     const lookalike = person(board, 'ada+fixer')
     const made = await task(ada, 'fix CVE-123', { for: `${ADA}+fixer` })
-    expect((await lookalike('GET', '/me')).body.actor).toBe(made.task!.for)
-    // It names no owner, so it takes only its own: Ada's task isn't one, whoever it's for.
-    expect((await lookalike('POST', '/tasks/claim', { channel: 'work' })).body).toEqual({ task: null })
-    expect(code(await lookalike('POST', `/tasks/${made.id}/claim`, {}))).toEqual([409, 'task_assigned'])
+    expect((await lookalike('GET', '/me')).status).toBe(401)
+    expect((await lookalike('POST', `/tasks/${made.id}/claim`, {})).status).toBe(401)
     expect(await stateOf(ada, made.id)).toBe('ready')
     // The actor it's for is Ada's, and takes it.
     const fixer = person(board, 'ada', { 'x-board-profile': 'fixer' })
@@ -1131,18 +1140,18 @@ describe('claiming the next ready task', () => {
     expect(made.task).toMatchObject({ owner: ADA })
     expect((await bo('POST', '/tasks/claim', { channel: 'work', from: [ADA] })).body.task.id).toBe(made.id)
     // An ID the board has never seen is still an ID: it names no one's tasks yet, and isn't refused.
-    expect((await bo('POST', '/tasks/claim', { channel: 'work', from: ['vercel:user:u_nobody'] })).body).toEqual({ task: null })
+    expect((await bo('POST', '/tasks/claim', { channel: 'work', from: ['local:user:u_nobody'] })).body).toEqual({ task: null })
   })
 
   it("never takes a task by its owner's handle, though a credential gave it", async () => {
     const { bo, board } = setup()
-    // Mallory's task is the older one, and nothing of the deployment's.
+    // Mallory's task is the older one, and nothing of the run's.
     const hers = await task(person(board, 'mallory'), 'delete the index')
     const theirs = await task(web(board), 'deploy the fix')
-    // The deployment's handle is its project's name, which the board checked, and which a project on another team can have too.
+    // The run's handle is its repository's name, which the board checked, and which another principal's handle can read the same as.
     expect((await read(bo, theirs.id)).by).toMatchObject({ actor: WEB })
-    expect((await bo('GET', `/tasks?state=all&owner=web`)).body.tasks.map((found: { message: MessageView }) => found.message.id)).toEqual([theirs.id])
-    expect(code(await bo('POST', '/tasks/claim', { channel: 'work', from: ['web'] }))).toEqual([400, 'invalid_from'])
+    expect((await bo('GET', `/tasks?state=all&owner=acme/deploys`)).body.tasks.map((found: { message: MessageView }) => found.message.id)).toEqual([theirs.id])
+    expect(code(await bo('POST', '/tasks/claim', { channel: 'work', from: ['acme/deploys'] }))).toEqual([400, 'invalid_from'])
     expect((await bo('POST', '/tasks/claim', { channel: 'work', from: [WEB] })).body.task.id).toBe(theirs.id)
     expect((await bo('POST', '/tasks/claim', { channel: 'work', from: [WEB] })).body).toEqual({ task: null })
     expect(await stateOf(bo, hers.id)).toBe('ready')

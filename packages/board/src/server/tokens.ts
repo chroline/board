@@ -7,7 +7,6 @@ import {
   privateHost,
   TOKENS,
   trustedIssuers,
-  VERCEL_ISSUER,
   type AuthenticateContext,
   type CallerRequest,
   type IssuerConfig,
@@ -16,7 +15,6 @@ import {
   type TokenFacts,
 } from './auth.ts'
 import { unauthorized } from './errors.ts'
-import { ownProjectId, ownTeamId } from './identity.ts'
 
 type Claims = JWTPayload & Record<string, unknown>
 
@@ -81,16 +79,14 @@ async function discover(iss: string): Promise<JWTVerifyGetKey> {
   return keys
 }
 
-/** What tokens are verified with: the platform's issuers, OIDC issuers the board's grants name, and test issuers. */
+/** What tokens are verified with: GitHub Actions' issuer, OIDC issuers the board's grants name, and a local issuer. */
 function createVerifier(options: {
-  projectId: () => Promise<string | null>
-  /** OIDC issuers past Vercel's and GitHub's whose tokens are verified: the ones the board's grants name. */
+  /** OIDC issuers past GitHub's whose tokens are verified: the ones the board's grants name. */
   issuers: readonly string[]
   auth?: OidcTokensOptions | undefined
 }) {
-  const vercelIssuer: IssuerConfig = options.auth?.vercel ?? { issuer: VERCEL_ISSUER }
   const githubIssuer: IssuerConfig = options.auth?.github ?? { issuer: GITHUB_ISSUER }
-  // The only issuers past Vercel's and GitHub's whose tokens are verified, or whose keys are fetched.
+  // The only issuers past GitHub's whose tokens are verified, or whose keys are fetched.
   const oidcIssuers = trustedIssuers(options.issuers)
 
   async function verify(token: string, audience: string): Promise<Principal> {
@@ -104,16 +100,15 @@ function createVerifier(options: {
     const local = options.auth?.local
     if (local && iss === local.issuer) return localPerson(token, local, audience)
 
-    const isVercel = issuerMatches(iss, vercelIssuer.issuer)
-    const isGitHub = !isVercel && issuerMatches(iss, githubIssuer.issuer)
-    const isOidc = !isVercel && !isGitHub && oidcIssuers.has(iss)
-    if (!isVercel && !isGitHub && !isOidc) throw unauthorized(`untrusted issuer: ${iss || '(none)'}`)
+    const isGitHub = issuerMatches(iss, githubIssuer.issuer)
+    const isOidc = !isGitHub && oidcIssuers.has(iss)
+    if (!isGitHub && !isOidc) throw unauthorized(`untrusted issuer: ${iss || '(none)'}`)
 
     let claims: Claims
     try {
       const keys = isOidc
         ? (options.auth?.oidc?.[iss] ?? (await keysFor(iss)))
-        : ((isVercel ? vercelIssuer : githubIssuer).jwks ?? (await keysFor(iss)))
+        : (githubIssuer.jwks ?? (await keysFor(iss)))
       ;({ payload: claims } = (await jwtVerify(token, keys, { issuer: iss, audience })) as {
         payload: Claims
       })
@@ -121,7 +116,7 @@ function createVerifier(options: {
       if ((error as { status?: number }).status === 401) throw error
       throw unauthorized(`invalid token: ${(error as Error).message}`)
     }
-    const facts = factsOf(isOidc ? 'oidc' : isGitHub ? 'github' : 'vercel', iss, claims)
+    const facts = factsOf(isOidc ? 'oidc' : 'github', iss, claims)
     const expiresAt = claims.exp ? new Date(claims.exp * 1000) : null
 
     if (isOidc) {
@@ -129,18 +124,7 @@ function createVerifier(options: {
       if (!subFits(claims.sub)) throw unauthorized(`token from ${iss} has a sub with a +, a ], or a space, which a principal's ID can't hold`)
       return { id: `oidc:${issuerName(iss)}:${claims.sub}`, kind: 'workflow', handle: claims.sub.slice(0, 128), expiresAt, facts }
     }
-    if (isGitHub)
-      return { id: `github:repo:${String(claims.repository_id)}`, kind: 'workflow', handle: String(claims.repository), expiresAt, facts }
-
-    const environment = String(claims.environment ?? '')
-    const project = String(claims.project ?? '')
-    const ownProject = (await options.projectId()) ?? null
-    if (ownProject !== null && claims.project_id === ownProject && environment === 'development') {
-      // A development token minted with someone's Vercel login carries their user ID, and nothing else of who they are.
-      if (typeof claims.user_id !== 'string') throw unauthorized('development token without user_id')
-      return { id: `vercel:user:${claims.user_id}`, kind: 'person', handle: claims.user_id, expiresAt }
-    }
-    return deployment(facts, project, environment, expiresAt)
+    return { id: `github:repo:${String(claims.repository_id)}`, kind: 'workflow', handle: String(claims.repository), expiresAt, facts }
   }
 
   return { verify }
@@ -160,40 +144,26 @@ async function localPerson(token: string, local: NonNullable<OidcTokensOptions['
   return { id: `local:user:${sub}`, kind: 'person', handle: sub, expiresAt: claims.exp ? new Date(claims.exp * 1000) : null }
 }
 
-const deployment = (facts: TokenFacts, project: string, environment: string, expiresAt: Date | null): Principal => ({
-  id: `vercel:project:${String(facts.claims.project_id)}:${environment}`,
-  kind: 'deployment',
-  // Its project's name in every environment: the environment shows in its name, `support (preview)`.
-  handle: project,
-  expiresAt,
-  facts,
-})
-
-/** The board's own project, for a verifier asked outside a board that knows it: from the environment. */
-const environmentBoard: AuthenticateContext = {
-  project: async () => ({ id: await ownProjectId(), teamId: await ownTeamId() }),
-  issuers: [],
-}
+/** What a verifier asked outside a board knows: no issuers past GitHub's. */
+const noBoard: AuthenticateContext = { issuers: [] }
 
 /**
- * The OIDC tokens made out to this board: a request's bearer token, from Vercel (people and
- * deployments), GitHub Actions, an issuer a grant names, or `local`'s (`board serve`'s), verified
- * for the board's URL. Null for a request with no token, and a 401 for one whose token fails.
- * Without `request.board`, the board's project is the environment's, and it trusts no issuer past
- * Vercel's and GitHub's.
+ * The OIDC tokens made out to this board: a request's bearer token, from GitHub Actions, an issuer
+ * a grant names, or `local`'s (`board serve`'s), verified for the board's URL. Null for a request
+ * with no token, and a 401 for one whose token fails. Without `request.board`, it trusts no issuer
+ * past GitHub's.
  */
 export function oidcTokens(options: OidcTokensOptions = {}): (request: CallerRequest & { board?: AuthenticateContext }) => Promise<Principal | null> {
   let made: { board: AuthenticateContext; issuers: string; verify: ReturnType<typeof createVerifier>['verify'] } | null = null
   const authenticate = async (request: CallerRequest & { board?: AuthenticateContext }): Promise<Principal | null> => {
     if (request.credential === null) return null
-    const board = request.board ?? environmentBoard
+    const board = request.board ?? noBoard
     const issuers = board.issuers.join('\n')
     if (made?.board !== board || made.issuers !== issuers)
       made = {
         board,
         issuers,
         verify: createVerifier({
-          projectId: async () => (await board.project()).id,
           issuers: board.issuers,
           auth: options,
         }).verify,

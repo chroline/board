@@ -4,29 +4,16 @@ import { createServer } from 'experimental-a2/server'
 import { z } from 'zod'
 import { boardEvents, BOARD_SESSION } from '../src/contract/events.ts'
 import { memory } from '../src/store/memory.ts'
-import {
-  BOARD_URL,
-  caller,
-  deploymentToken,
-  mount,
-  personToken,
-  PROJECT_ID,
-  testAuth,
-  testBoard,
-  testLocal,
-  workflowToken,
-} from './harness.ts'
+import { BOARD_URL, caller, mount, repositoryId, repoToken, personToken, testAuth, testBoard, testLocal, workflowToken } from './harness.ts'
 
 describe('discovery', () => {
-  it('tells clients which project to mint tokens for', async () => {
+  it('tells clients the audience to mint tokens for, and names no project or team', async () => {
     const { fetch } = testBoard()
     const response = await fetch(new Request(BOARD_URL))
-    expect(await response.json()).toMatchObject({
-      url: BOARD_URL,
-      audience: BOARD_URL,
-      project_id: PROJECT_ID,
-      team_id: 'team_test',
-    })
+    const body = await response.json()
+    expect(body).toMatchObject({ url: BOARD_URL, audience: BOARD_URL, sync: [] })
+    expect(body).not.toHaveProperty('project_id')
+    expect(body).not.toHaveProperty('team_id')
   })
 })
 
@@ -72,16 +59,16 @@ describe('auth', () => {
     const board = testBoard()
     await board.session.append({
       type: 'actor.seen',
-      payload: { actor: 'vercel:user:u_ada+claude', kind: 'profile', handle: 'ada/claude', name: 'claude', avatar: null },
+      payload: { actor: 'local:user:u_ada+claude', kind: 'profile', handle: 'ada/claude', name: 'claude', avatar: null },
     })
     const call = caller(board.fetch, await personToken())
     const { body } = await call('GET', '/actors')
-    expect(body.actors).toContainEqual(expect.objectContaining({ id: 'vercel:user:u_ada+claude', kind: 'agent' }))
+    expect(body.actors).toContainEqual(expect.objectContaining({ id: 'local:user:u_ada+claude', kind: 'agent' }))
   })
 
   it('shows no session on what an older board wrote with one: a message, its event, and its author', async () => {
     const store = memory()
-    const by = { actor: 'vercel:user:u_julian+claude', principal: 'vercel:user:u_julian', profile: 'claude', session: 'claude-1' }
+    const by = { actor: 'local:user:u_julian+claude', principal: 'local:user:u_julian', profile: 'claude', session: 'claude-1' }
     const older = createServer({ contract: contract({ name: 'board', events: { ...boardEvents, 'message.posted': boardEvents['message.posted'].extend({ by: z.unknown() }) } }), store: store.log }).session(BOARD_SESSION)
     await older.append({ type: 'actor.seen', payload: { actor: by.actor, kind: 'agent', handle: 'julian/claude', name: 'claude', avatar: null } })
     await older.append({ type: 'message.posted', id: 'old-post', payload: { channel: 'dev', text: 'from a session', re: null, replyTo: null, thread: 'old-post', labels: {}, noSync: true, by, origin: null, from: null } })
@@ -91,9 +78,9 @@ describe('auth', () => {
     await julian('POST', '/messages', { channel: 'elsewhere', text: 'now' })
     const [message] = (await julian('GET', '/messages?channel=dev')).body.messages
     expect(message).toMatchObject({ text: 'from a session' })
-    expect(message.by).toEqual({ actor: 'vercel:user:u_julian+claude', principal: 'vercel:user:u_julian', profile: 'claude' })
+    expect(message.by).toEqual({ actor: 'local:user:u_julian+claude', principal: 'local:user:u_julian', profile: 'claude' })
     const { events } = (await julian('GET', '/events?channel=dev&after=0')).body
-    expect(events.map((event: { payload: { by: unknown } }) => event.payload.by)).toEqual([{ actor: 'vercel:user:u_julian+claude', principal: 'vercel:user:u_julian', profile: 'claude' }])
+    expect(events.map((event: { payload: { by: unknown } }) => event.payload.by)).toEqual([{ actor: 'local:user:u_julian+claude', principal: 'local:user:u_julian', profile: 'claude' }])
   })
 
   it('ignores x-board-session, which released board still sends inside a coding agent: it writes as its verified actor, and keeps none', async () => {
@@ -101,14 +88,14 @@ describe('auth', () => {
     const claude = caller(fetch, await personToken(), { 'x-board-profile': 'claude', 'x-board-session': 'claude-1' })
     const { status, body } = await claude('POST', '/messages', { channel: 'dev', text: 'hi' })
     expect(status).toBe(201)
-    expect(body.message.by).toEqual({ actor: 'vercel:user:u_julian+claude', principal: 'vercel:user:u_julian', profile: 'claude' })
+    expect(body.message.by).toEqual({ actor: 'local:user:u_julian+claude', principal: 'local:user:u_julian', profile: 'claude' })
     expect((await claude('GET', '/me')).body).not.toHaveProperty('session')
     expect(JSON.stringify((await claude('GET', '/events?channel=dev&after=0')).body)).not.toContain('claude-1')
   })
 
   it('reads a log an older board wrote events in that board no longer has: account links', async () => {
     const store = memory()
-    const by = { actor: 'vercel:user:u_julian', principal: 'vercel:user:u_julian', profile: null }
+    const by = { actor: 'local:user:u_julian', principal: 'local:user:u_julian', profile: null }
     const older = createServer({
       contract: contract({
         name: 'board',
@@ -132,12 +119,12 @@ describe('auth', () => {
     expect((await julian('GET', '/events?after=0&all=true&wait=0')).status).toBe(200)
   })
 
-  it('identifies a person by the user_id on a development token, and names them by it', async () => {
+  it("identifies a person by the sub of the local issuer's token, and names them by it", async () => {
     const { fetch } = testBoard()
     const call = caller(fetch, await personToken(), {})
     const { body } = await call('GET', '/me')
     expect(body).toMatchObject({
-      actor: 'vercel:user:u_julian',
+      actor: 'local:user:u_julian',
       kind: 'person',
       handle: 'u_julian',
       name: 'u_julian',
@@ -154,15 +141,14 @@ describe('auth', () => {
     expect((await julian('GET', '/actors')).body.actors.map((actor: { handle: string }) => actor.handle)).toEqual(['u_julian'])
   })
 
-  it("names a deployment by its project in every environment, and its environment in its name", async () => {
-    const { fetch } = testBoard()
-    const preview = caller(fetch, await deploymentToken('support', 'prj_support', 'preview'))
-    const posted = await preview('POST', '/messages', { channel: 'dev', text: 'from a preview' })
-    expect(posted.body.message.author).toMatchObject({ kind: 'deployment', handle: 'support', name: 'support (preview)', verified: true })
-    const agent = caller(fetch, await deploymentToken('support', 'prj_support', 'preview'), { 'x-board-profile': 'helper' })
-    expect((await agent('GET', '/me')).body).toMatchObject({ handle: 'support/helper', via: { name: 'support', environment: 'preview' } })
-    const production = caller(fetch, await deploymentToken('support', 'prj_support', 'production'))
-    expect((await production('POST', '/messages', { channel: 'dev', text: 'from production' })).body.message.author).toMatchObject({ handle: 'support', name: 'support' })
+  it('names a run by its repository, and a profile of it under that', async () => {
+    const board = testBoard()
+    await board.createGrant({ principals: [{ kind: 'github', repository: 'acme/support' }], can: { '*': 'all' } })
+    const run = caller(board.fetch, await repoToken('acme/support'))
+    const posted = await run('POST', '/messages', { channel: 'dev', text: 'from a run' })
+    expect(posted.body.message.author).toMatchObject({ kind: 'workflow', handle: 'acme/support', name: 'acme/support', verified: true })
+    const agent = caller(board.fetch, await repoToken('acme/support'), { 'x-board-profile': 'helper' })
+    expect((await agent('GET', '/me')).body).toMatchObject({ handle: 'acme/support/helper', via: { name: 'acme/support', environment: null } })
   })
 
   it('gives a profile its own actor under the same principal', async () => {
@@ -172,8 +158,8 @@ describe('auth', () => {
     })
     const { body } = await call('GET', '/me')
     expect(body).toMatchObject({
-      actor: 'vercel:user:u_julian+claude',
-      principal: 'vercel:user:u_julian',
+      actor: 'local:user:u_julian+claude',
+      principal: 'local:user:u_julian',
       kind: 'agent',
       handle: 'u_julian/claude',
       name: 'Claude',
@@ -228,17 +214,15 @@ describe('auth', () => {
     expect(fxAvatar).toContain('<path') // fx's mark, not its initial
   })
 
-  it('rejects other projects until a grant names them, once g2 no longer names every one', async () => {
+  it('rejects a run until a grant names its repository', async () => {
     const plain = testBoard()
-    await plain.revokeGrant('g2')
-    const call = caller(plain.fetch, await deploymentToken())
+    const call = caller(plain.fetch, await repoToken())
     expect((await call('GET', '/me')).status).toBe(403)
 
     const trusted = testBoard()
-    await trusted.revokeGrant('g2')
-    await trusted.createGrant({ principals: [{ kind: 'project', project: 'prj_marketing', environments: ['production'] }], can: { '*': 'all' } })
-    const { body } = await caller(trusted.fetch, await deploymentToken())('GET', '/me')
-    expect(body).toMatchObject({ actor: 'vercel:project:prj_marketing:production', handle: 'marketing' })
+    await trusted.createGrant({ principals: [{ kind: 'github', repository: 'acme/marketing' }], can: { '*': 'all' } })
+    const { body } = await caller(trusted.fetch, await repoToken())('GET', '/me')
+    expect(body).toMatchObject({ actor: `github:repo:${repositoryId('acme/marketing')}`, handle: 'acme/marketing' })
   })
 
   it("limits a workflow to what its grant's `can` allows", async () => {
@@ -297,7 +281,7 @@ describe('messages', () => {
     for (const id of ['u_ada', 'u_ada2']) await caller(fetch, await personToken(id), {})('POST', '/messages', { channel: 'x', text: 'hi' })
 
     // No one goes by ada or nobody, and the board knows no u_nobody: each is kept as typed.
-    for (const text of ['thanks @ada', 'thanks @nobody', 'cc @[vercel:user:u_nobody]', 'cc @[ada@vercel.com]']) {
+    for (const text of ['thanks @ada', 'thanks @nobody', 'cc @[local:user:u_nobody]', 'cc @[ada@example.com]']) {
       const posted = await julian('POST', '/messages', { channel: 'x', text })
       expect([posted.status, posted.body.message.text], text).toEqual([201, text])
     }
@@ -324,7 +308,7 @@ describe('messages', () => {
     let read = await julian('GET', `/messages/${id}`)
     expect(read.body.message).toMatchObject({
       text: 'final',
-      reactions: { eyes: ['vercel:user:u_ada', 'vercel:user:u_julian'] },
+      reactions: { eyes: ['local:user:u_ada', 'local:user:u_julian'] },
       labels: { status: 'open' },
     })
     expect(read.body.message.editedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
@@ -337,7 +321,7 @@ describe('messages', () => {
 
   it('filters by channel subtree, label, author, and mentions', async () => {
     const { fetch } = testBoard()
-    // People a Vercel login names by user ID, readable here so their handles are.
+    // People named by user ID, readable here so their handles are.
     const julian = caller(fetch, await personToken('julian'), {})
     const ada = caller(fetch, await personToken('ada'), {})
     await julian('POST', '/messages', { channel: 'www/production', text: 'one', labels: { status: 'open' } })
@@ -350,8 +334,8 @@ describe('messages', () => {
     expect(await texts('channel=www/')).toEqual(['one', 'two'])
     expect(await texts('label=status=open')).toEqual(['one'])
     // Julian has written, so Ada's handle for him is stored as the mention of him it is.
-    expect(await texts('by=ada')).toEqual(['hey @[vercel:user:julian]'])
-    expect(await texts('mentions=me')).toEqual(['hey @[vercel:user:julian]'])
+    expect(await texts('by=ada')).toEqual(['hey @[local:user:julian]'])
+    expect(await texts('mentions=me')).toEqual(['hey @[local:user:julian]'])
   })
 
   it('finds mentions by what the text says: a handle, an actor ID, or an email, never in code', async () => {
@@ -361,22 +345,22 @@ describe('messages', () => {
     const ada = caller(fetch, await personToken('ada'), {})
     await julian('POST', '/messages', { channel: 'docs', text: 'hi' })
     await claude('POST', '/messages', { channel: 'docs', text: 'hi' })
-    for (const text of ['@Julian look', 'over to @julian/claude', 'cc @[vercel:user:julian]', 'cc @[vercel:user:julian+claude]', 'ask @[Grace@acme.com]', 'run `@julian`', '@juliana hi'])
+    for (const text of ['@Julian look', 'over to @julian/claude', 'cc @[local:user:julian]', 'cc @[local:user:julian+claude]', 'ask @[Grace@acme.com]', 'run `@julian`', '@juliana hi'])
       await ada('POST', '/messages', { channel: 'docs', text })
 
     // Every post here starts a thread, so the threads a filter finds are the messages that match it.
     const texts = async (as: typeof julian, mentions: string) =>
       (await as('GET', `/threads?channel=docs&mentions=${encodeURIComponent(mentions)}`)).body.threads.map((t: { message: { text: string } }) => t.message.text)
     // A handle that names one actor was stored as a mention of them, the same as their ID written out.
-    const [byHandle, agentByHandle] = ['@[vercel:user:julian] look', 'over to @[vercel:user:julian+claude]']
+    const [byHandle, agentByHandle] = ['@[local:user:julian] look', 'over to @[local:user:julian+claude]']
     // A person is everyone they are: their handle and ID, and their agents'.
-    expect(await texts(ada, 'julian')).toEqual([byHandle, agentByHandle, 'cc @[vercel:user:julian]', 'cc @[vercel:user:julian+claude]'])
-    expect(await texts(ada, 'vercel:user:julian')).toEqual(await texts(ada, 'julian'))
-    expect(await texts(ada, 'julian/claude')).toEqual([agentByHandle, 'cc @[vercel:user:julian+claude]'])
+    expect(await texts(ada, 'julian')).toEqual([byHandle, agentByHandle, 'cc @[local:user:julian]', 'cc @[local:user:julian+claude]'])
+    expect(await texts(ada, 'local:user:julian')).toEqual(await texts(ada, 'julian'))
+    expect(await texts(ada, 'julian/claude')).toEqual([agentByHandle, 'cc @[local:user:julian+claude]'])
     expect(await texts(ada, 'grace@acme.com')).toEqual(['ask @[Grace@acme.com]'])
     // Me is my handle and my ID.
-    expect(await texts(julian, 'me')).toEqual([byHandle, 'cc @[vercel:user:julian]'])
-    expect(await texts(claude, 'me')).toEqual([agentByHandle, 'cc @[vercel:user:julian+claude]'])
+    expect(await texts(julian, 'me')).toEqual([byHandle, 'cc @[local:user:julian]'])
+    expect(await texts(claude, 'me')).toEqual([agentByHandle, 'cc @[local:user:julian+claude]'])
   })
 
   it('filters by source, text, a label key or any of its values, and a thread root\'s labels', async () => {
@@ -385,10 +369,10 @@ describe('messages', () => {
     const { body: pr } = await julian('POST', '/messages', {
       channel: 'prs',
       text: 'PR #1: Add filters',
-      labels: { pr: 'vercel/board#1', state: 'open' },
+      labels: { pr: 'acme/web#1', state: 'open' },
     })
     await julian('POST', '/messages', { re: pr.message.id, text: 'Looks FLAKY to me' })
-    await julian('POST', '/messages', { channel: 'prs', text: 'PR #2: Draft', labels: { pr: 'vercel/board#2', state: 'draft' } })
+    await julian('POST', '/messages', { channel: 'prs', text: 'PR #2: Draft', labels: { pr: 'acme/web#2', state: 'draft' } })
     await julian('POST', '/messages', { channel: 'prs', text: 'no labels here' })
 
     // The threads with a message that matches, each by its root.
@@ -396,7 +380,7 @@ describe('messages', () => {
       (await julian('GET', `/threads?${query}`)).body.threads.map((t: { message: { text: string } }) => t.message.text)
     // A key alone.
     expect(await texts('label=pr')).toEqual(['PR #1: Add filters', 'PR #2: Draft'])
-    expect(await texts(`label=${encodeURIComponent('pr=vercel/board#1')}`)).toEqual(['PR #1: Add filters'])
+    expect(await texts(`label=${encodeURIComponent('pr=acme/web#1')}`)).toEqual(['PR #1: Add filters'])
     expect(await texts(`label=${encodeURIComponent('state=open|draft')}&text=pr%20%23`)).toEqual(['PR #1: Add filters', 'PR #2: Draft'])
     // A root's label reaches its replies: the reply that says it wears none of its own.
     expect(await texts('label=pr&text=flaky')).toEqual(['PR #1: Add filters'])
@@ -453,7 +437,7 @@ describe('events', () => {
       ['message.posted', 'a comment on the PR'],
       ['reaction.added', 'PR #1'],
     ])
-    expect(body.events[1].actor).toMatchObject({ id: 'vercel:user:u_julian', name: 'u_julian' })
+    expect(body.events[1].actor).toMatchObject({ id: 'local:user:u_julian', name: 'u_julian' })
   })
 
   it('streams server-sent events from a cursor', async () => {
@@ -539,25 +523,6 @@ describe('writes', () => {
 })
 
 describe('its URL', () => {
-  it("learns its mount from requests, and none that only makes the path look longer moves it", async () => {
-    vi.stubEnv('VERCEL_ENV', 'preview')
-    vi.stubEnv('VERCEL_URL', 'board-abc.vercel.app')
-    try {
-      const board = testBoard({ url: undefined })
-      const at = (path: string, token?: string) =>
-        board.fetch(new Request(`https://board-abc.vercel.app${path}`, token ? { headers: { authorization: `Bearer ${token}` } } : {}))
-      // No one's request first: the handler is mounted at /api/board, so this one's path only looks deeper.
-      expect((await at('/api/board/x/messages/1')).status).toBe(401)
-      await at('/api/board/me', await personToken('u_julian', 'https://board-abc.vercel.app/api/board'))
-      expect(board.url).toBe('https://board-abc.vercel.app/api/board')
-      // Nor after: wherever it says the mount is, it stays where requests show it is.
-      expect((await at('/api/board/elsewhere/deeper/messages/1')).status).toBe(401)
-      expect(board.url).toBe('https://board-abc.vercel.app/api/board')
-    } finally {
-      vi.unstubAllEnvs()
-    }
-  })
-
   // A board mounted in a server of your own, behind a proxy that passes any Host on.
   const selfHosted = () => {
     const board = mount({ auth: { ...testAuth, local: testLocal } })
@@ -567,7 +532,6 @@ describe('its URL', () => {
   }
 
   it("verifies no token in production without url, since a request's sender names its Host", async () => {
-    vi.stubEnv('VERCEL', '')
     vi.stubEnv('NODE_ENV', 'production')
     try {
       const { board, at } = selfHosted()
@@ -582,14 +546,13 @@ describe('its URL', () => {
   })
 
   it('lets a request with no token through to who verifies it in production without url, since there is no audience to check', async () => {
-    vi.stubEnv('VERCEL', '')
     vi.stubEnv('NODE_ENV', 'production')
     try {
       // A host whose page signs people in with a cookie of its own.
-      const cookied = mount({ authenticate: ({ headers }) => (headers.get('cookie') === 'session=ada' ? { id: 'vercel:user:u_ada', kind: 'person', handle: 'ada' } : null) })
+      const cookied = mount({ authenticate: ({ headers }) => (headers.get('cookie') === 'session=ada' ? { id: 'local:user:u_ada', kind: 'person', handle: 'ada' } : null) })
       const me = await cookied.fetch(new Request('https://board.example/api/board/me', { headers: { cookie: 'session=ada' } }))
       expect(me.status).toBe(200)
-      expect(await me.json()).toMatchObject({ principal: 'vercel:user:u_ada' })
+      expect(await me.json()).toMatchObject({ principal: 'local:user:u_ada' })
       // No one at all is no one: refused as any board refuses them, not for want of a URL.
       expect((await selfHosted().board.fetch(new Request('https://board.example/api/board/me'))).status).toBe(401)
     } finally {
@@ -597,18 +560,7 @@ describe('its URL', () => {
     }
   })
 
-  it('takes its URL from requests on Vercel, which routes only its own domains to it', async () => {
-    vi.stubEnv('VERCEL', '1')
-    vi.stubEnv('NODE_ENV', 'production')
-    try {
-      expect((await selfHosted().at('board-abc.vercel.app')).status).toBe(200)
-    } finally {
-      vi.unstubAllEnvs()
-    }
-  })
-
   it('takes its URL from requests in development, and says once to set url', async () => {
-    vi.stubEnv('VERCEL', '')
     vi.stubEnv('NODE_ENV', 'development')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {

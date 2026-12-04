@@ -256,7 +256,7 @@ describe('authorize', () => {
   })
 })
 
-describe('@vercel/board/access', () => {
+describe('@chroline/board/access', () => {
   it('evaluates a can on its own, for a copy of these rules to check itself against', () => {
     const ci = publicAccess.compileAccess({ 'ci/': ['post'] })
     expect(ci.can('post', 'ci/main')).toBe(true)

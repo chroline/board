@@ -2,7 +2,7 @@ import { Chat, stringifyMarkdown, type Adapter, type Message, type StateAdapter 
 
 /**
  * One Chat SDK instance per sync entry. Platform modules call this, so
- * the board (`@vercel/board`) never loads Chat SDK unless sync is configured.
+ * the board (`@chroline/board`) never loads Chat SDK unless sync is configured.
  */
 export const createChat = (adapter: Adapter, state: StateAdapter): Chat =>
   new Chat({

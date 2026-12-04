@@ -4,7 +4,7 @@ import type { Adapter } from 'chat'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { linear, teams } from '../src/sync/linear.ts'
 import type { ReceivedEvent } from '../src/sync/provider.ts'
-import { BOARD_URL, caller, personToken, testBoard } from './harness.ts'
+import { BOARD_URL, caller, localUserToken, testBoard } from './harness.ts'
 import { NewLabels } from '../src/contract/schemas.ts'
 
 const secret = 'test-secret'
@@ -283,12 +283,12 @@ it("edits only the description of an issue the board opened, and leaves the issu
   expect(apiCalls()).toEqual([])
 })
 
-it('reaches Linear outside a webhook with a Connect token', async () => {
-  const connect = createLinearAdapter({ accessToken: async () => 'connect-token', webhookVerifier: async () => true, userName: 'board', mode: 'comments' }) as unknown as Adapter
-  const { provider } = setup(connect)
+it('reaches Linear outside a webhook with a token the adapter fetches', async () => {
+  const fetched = createLinearAdapter({ accessToken: async () => 'fetched-token', webhookVerifier: async () => true, userName: 'board', mode: 'comments' }) as unknown as Adapter
+  const { provider } = setup(fetched)
   await expect(provider.resolveChannel('ENG')).resolves.toBe('ENG')
   await expect(provider.resolveTarget('ENG-12')).resolves.toEqual({ target: `ENG:${ISSUE}`, channel: 'ENG', kind: 'thread' })
-  await expect(provider.post('ENG', 'channel', { markdown: 'From Connect' })).resolves.toEqual({ thread: `ENG:${OPENED}`, message: 'issue' })
+  await expect(provider.post('ENG', 'channel', { markdown: 'From a fetched token' })).resolves.toEqual({ thread: `ENG:${OPENED}`, message: 'issue' })
   await expect(provider.fetchRoot(`ENG:${ISSUE}`)).resolves.toMatchObject({
     text: `ENG-12: Sync Linear to the board\n${issue.url}\n\nComments and states, both ways.`,
     labels: { issue: 'ENG-12', state: 'unstarted', priority: 'high', 'tag.bug': 'Bug' },
@@ -298,7 +298,7 @@ it('reaches Linear outside a webhook with a Connect token', async () => {
 it("puts an issue's description on its root, redraws it when the description changes, and keeps its labels in step", async () => {
   const adapter = createLinearAdapter({ apiKey: 'lin_api_test', webhookSecret: secret, userName: 'board' }) as unknown as Adapter
   const board = testBoard({ sync: { linear: linear({ adapter }, teams({ ENG: 'dev' })) } })
-  const julian = caller(board.fetch, await personToken())
+  const julian = caller(board.fetch, await localUserToken())
   const send = (payload: Record<string, unknown>) => {
     const body = JSON.stringify({ organizationId: 'org-1', webhookId: 'hook-1', webhookTimestamp: Date.now(), ...payload })
     return board.fetch(new Request(`${BOARD_URL}/webhooks/linear`, {
@@ -325,7 +325,7 @@ it("puts an issue's description on its root, redraws it when the description cha
 it("drops a root's assignee and project labels once they're removed, which Linear says by leaving them out", async () => {
   const adapter = createLinearAdapter({ apiKey: 'lin_api_test', webhookSecret: secret, userName: 'board' }) as unknown as Adapter
   const board = testBoard({ sync: { linear: linear({ adapter }, teams({ ENG: 'dev' })) } })
-  const julian = caller(board.fetch, await personToken())
+  const julian = caller(board.fetch, await localUserToken())
   const send = (payload: Record<string, unknown>) => {
     const body = JSON.stringify({ organizationId: 'org-1', webhookId: 'hook-1', webhookTimestamp: Date.now(), ...payload })
     return board.fetch(new Request(`${BOARD_URL}/webhooks/linear`, {

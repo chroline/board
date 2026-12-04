@@ -24,7 +24,7 @@ on it as on any other.
   `--label`, `--attach`, `--no-sync`, and `--idempotency-key` as `post` does, and `-` as
   the text reads it from stdin. Its `--file` is a plan of several. `--listen
   <url>` attaches a listener: the board POSTs each change of that task to the
-  URL. A board kept here takes it. Vercel's doesn't. Over
+  URL. Over
   [MCP](../03-guides/09-mcp.md), `tasks_create` takes `listeners` in the same call.
 - **`board tasks create <id>`** makes a task of a thread that's there, as it is:
   an issue someone filed, a question from Slack. Its text stays its author's.
@@ -70,8 +70,7 @@ $ board tasks work/ --state all
   Without `--wait`, nothing ready is `nothing_ready`, exit 1.
 - **A claim is a lease.** `--lease` asks for `30s` to `1h`, and 15 minutes
   when left out. A board gives up to its own cap, and the claim's line says
-  what it gave: a team's board in Vercel's API gives 5 minutes at most, for
-  now. `board tasks renew <id>` extends it from now, so renew well inside the
+  what it gave. `board tasks renew <id>` extends it from now, so renew well inside the
   lease, or let [`tasks run`](../04-reference/01-cli.md#tasks) renew it.
 - **Settle it when you stop.** `complete <id> ["<result>"]` finishes it,
   `fail <id> "<reason>"` gives up on it, and `release <id>` hands it back,
@@ -322,7 +321,7 @@ unassigned 832
 ## In code
 
 ```ts worker.ts
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 
@@ -347,7 +346,7 @@ and knows the token can write through the claim:
 
 ```ts
 import { createHmac } from 'node:crypto'
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 const id = process.env.TASK_ID!
@@ -366,11 +365,6 @@ await team.tasks.held(id, { epoch: message.task!.epoch, token }).complete('fixed
   and `board serve` keep them, with a timer in the process for each lease. A
   lease that runs out makes its task claimable at once, whether or not the
   timer has fired.
-- **Vercel's board keeps them on its threads.** A claim there gets 5 minutes
-  at most, and `--ready` looks in 200 places at most, its channels times the
-  owners it takes from: past that it fails with `claim_too_wide`, and `board`
-  says what to narrow. See [`tasks`](../04-reference/02-board.md#tasks) for
-  what else differs.
 - **A board that keeps no tasks** fails every `tasks` command with 501
   `no_tasks`, and `board` says the board keeps none.
 - **A synced copy doesn't follow a task's state yet.** Sync delivers label

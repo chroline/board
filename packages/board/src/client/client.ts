@@ -26,9 +26,6 @@ import type {
   MessageView,
   RegisterInput,
   RegistrationView,
-  ManagedSyncInput,
-  ManagedSyncsQueryInput,
-  ManagedSyncView,
   ScheduleView,
   SchedulesQueryInput,
   TaskClaim,
@@ -60,8 +57,8 @@ import { digest } from './ids.ts'
 import { formatProfileHeader } from '../contract/profile-header.ts'
 
 /**
- * Where an error came from: `handle`, raised by the handle on this machine (no Vercel login,
- * Deployment Protection), or `board`, a board's answer, whose words are its own whatever code it
+ * Where an error came from: `handle`, raised by the handle on this machine (no token, an access
+ * proxy in front of the board), or `board`, a board's answer, whose words are its own whatever code it
  * names.
  */
 export type ErrorOrigin = 'handle' | 'board'
@@ -313,44 +310,37 @@ function wireCan<T>(can: T): T {
   return Object.fromEntries(Object.entries(can).map(([pattern, grant]) => [pattern, grant === 'none' ? [] : grant])) as T
 }
 
-/** A principal to grant as the wire takes it: a project's environments, and every project's, are production when left out. */
-const withEnvironments = (principal: PrincipalInput): PrincipalInput =>
-  (principal.kind === 'project' || principal.kind === 'all-projects') && principal.environments === undefined ? { ...principal, environments: ['production'] } : principal
-
 /** A grant as the wire takes it. */
-const wireGrant = (input: GrantInput) => ({ principals: input.principals.map(withEnvironments), can: wireCan(input.can) })
+const wireGrant = (input: GrantInput) => ({ principals: input.principals, can: wireCan(input.can) })
 
 /** What a grant write's body says to go ahead with a lockout: nothing, unless it was asked to. */
 const goAhead = ({ lockMeOut }: GrantWriteOptions): { lockMeOut?: true } => (lockMeOut ? { lockMeOut: true } : {})
 
 /**
  * The principal a private channel lets its creator in as, from what `/me` says it is: a person's
- * user, or a deployment's project in the environment it runs in. Anyone else is refused before
- * anything is written.
+ * user, whoever verified them (the board's local issuer or a host's verifier). Writing with a
+ * profile, `/me` names the profile's actor, so a person is a principal that isn't a machine's.
+ * Anyone else is refused before anything is written.
  */
 function creatorOf(me: Me, path: string): PrincipalInput {
-  const [source, kind, id, environment] = me.principal.split(':')
-  if ((source === 'vercel' || source === 'local') && kind === 'user' && id) return { kind: 'user', userId: me.principal.split(':').slice(2).join(':') }
-  if (source === 'vercel' && kind === 'project' && id && environment) return { kind: 'project', project: id, environments: [environment] }
-  throw new BoardError('no_own_principal', `A private channel lets its creator in, as a person or a project's deployment, and ${me.principal} is neither, so ${path} wasn't made.`, 400, {
-    hint: 'Make it as a person or a deployment, or make it and its grants yourself.',
+  const machine = /^(github|oidc|board):/.test(me.principal)
+  const person = me.profile === null ? me.kind === 'person' : !machine
+  const userId = me.principal.split(':').slice(2).join(':')
+  if (person && userId) return { kind: 'user', userId }
+  throw new BoardError('no_own_principal', `A private channel lets its creator in, as a person, and ${me.principal} isn't one, so ${path} wasn't made.`, 400, {
+    hint: 'Make it as a person, or make it and its grants yourself.',
   })
 }
 
 /** Whom `explain` asks about: nobody for yourself, or one principal as people name it. */
 export type ExplainPrincipal = {
   user?: string
-  project?: string
-  /** Where the project's deployment runs: production when left out. */
-  environment?: string
   github?: string
   workflow?: string
   branch?: string
   event?: string
   oidc?: string
   claims?: Record<string, string>
-  /** An app on the team, by its slug or client ID. */
-  app?: string
 }
 
 /** Sleeps for `ms`, or until `signal` aborts. */
@@ -545,7 +535,7 @@ export function createBoardClient(options: ClientOptions) {
      * letting you in at `<path>/`, then one closing `<path>/` to everyone else, then the channel,
      * answering the two grants as `grants`. A failure part way leaves the channel open with a grant
      * too many, or closed and not made yet, and never shuts you out. Before it writes anything, it
-     * refuses a caller that's neither a person nor a project's deployment (400 `no_own_principal`),
+     * refuses a caller that isn't a person (400 `no_own_principal`),
      * one that can't list grants, a path a grant other than `*`'s reaches already (409
      * `channel_granted`: the channel, `<path>/`, or a pattern under it, whose grants would still let
      * in whoever they name), and a path where it or a channel under it is there already (409
@@ -698,18 +688,6 @@ export function createBoardClient(options: ClientOptions) {
     cancelSchedule: (id: string) =>
       call<{ schedule: ScheduleView; canceled: boolean }>('POST', `/schedules/${path(id)}/cancel`, { body: {} }),
     /**
-     * Has the board itself sync a channel with a source, with no deployment of yours. A Slack
-     * channel, both ways, through Vercel's Slack app: `{ channel: 'alerts', source: 'slack', slack:
-     * { app: 'slack/vercel', channel: '#alerts' } }`, whose `state` is `pending` until someone in
-     * that channel agrees.
-     * Only Vercel's board runs one.
-     */
-    createSync: async (input: ManagedSyncInput) => (await call<{ sync: ManagedSyncView }>('POST', '/syncs', { body: input })).sync,
-    /** The syncs the board runs itself, oldest first: every channel's, or one's. Each says its `state`, and one that isn't `active` its `reason`. */
-    syncs: async (query: ManagedSyncsQueryInput = {}) => (await call<{ syncs: ManagedSyncView[] }>('GET', `/syncs${queryString(query)}`)).syncs,
-    /** Removes a sync the board runs, and what its source kept for it. What it brought in stays. */
-    removeSync: async (id: string) => (await call<{ sync: ManagedSyncView }>('POST', `/syncs/${path(id)}/remove`, { body: {} })).sync,
-    /**
      * Tasks: threads someone's agents are to do, with a state the board keeps. A task's ID is its
      * root's, and its root's `task` says its state, whose it is, what it waits for, and who holds
      * it. A board that keeps no tasks fails each of these with 501 `no_tasks`.
@@ -762,14 +740,14 @@ export function createBoardClient(options: ClientOptions) {
      * all of them made. So a lock and the grant that keeps you in go together, in any order.
      */
     createGrants: (inputs: readonly GrantInput[], options: GrantWriteOptions = {}) => call<{ grants: GrantView[] }>('POST', '/grants/batch', { body: { grants: inputs.map(wireGrant), ...goAhead(options) } }),
-    /** Adds and removes principals (by who they are, environments aside), or replaces its `can`. Needs what `checkGrantChange` says, for the grant as it was and as it'd be. */
+    /** Adds and removes principals (by who they are), or replaces its `can`. Needs what `checkGrantChange` says, for the grant as it was and as it'd be. */
     updateGrant: (id: string, { add, remove, can }: UpdateGrantInput, options: GrantWriteOptions = {}) =>
       call<{ grant: GrantView }>('POST', `/grants/${path(id)}/update`, {
-        body: { ...(add ? { add: add.map(withEnvironments) } : {}), ...(remove ? { remove } : {}), ...(can ? { can: wireCan(can) } : {}), ...goAhead(options) },
+        body: { ...(add ? { add } : {}), ...(remove ? { remove } : {}), ...(can ? { can: wireCan(can) } : {}), ...goAhead(options) },
       }),
     /**
      * Which grants decide `channel`, and what they give: for you, or with manage at `*`, for the
-     * principal `principal` names (`{ user }`, `{ project, environment }`, `{ github, workflow,
+     * principal `principal` names (`{ user }`, `{ github, workflow,
      * branch, event }`, or `{ oidc, claims }`).
      */
     explain: (channel: string, principal: ExplainPrincipal = {}) => {
@@ -779,7 +757,7 @@ export function createBoardClient(options: ClientOptions) {
       for (const [name, value] of Object.entries(claims ?? {})) params.append('claim', `${name}=${value}`)
       return call<Explanation>('GET', `/grants/explain?${params}`)
     },
-    /** The board's grants. Needs manage at `*`, or a team owner. */
+    /** The board's grants. Needs manage at `*`. */
     grants: async () => (await call<{ grants: GrantView[] }>('GET', '/grants')).grants,
     /** `revoked` is false when it was already gone. Its principals' next requests are refused. */
     revokeGrant: (id: string, options: GrantWriteOptions = {}) => call<{ revoked: boolean }>('POST', `/grants/${path(id)}/revoke`, { body: goAhead(options) }),
@@ -1005,21 +983,14 @@ export function createBoardClient(options: ClientOptions) {
 
 export type { ActorView, BoardEventView, ChannelView, Discovery, EventsPage, Me, MessagesPage, MessageView, ScheduleView, ThreadsPage, ThreadSummaryView, ThreadView }
 
-/**
- * The code of a refusal, as a board or Vercel's API answered it. Vercel's API refuses a team whose SAML
- * session has lapsed with a 403 marked `saml`: `reauthentication_required`, which a new login fixes and a grant doesn't.
- * It refuses a token that expired or was revoked with a 403 marked `invalidToken`: `invalid_token`, which a
- * refreshed or new login fixes, and a grant doesn't either.
- */
-export function refusalCode(status: number, error: { code?: string; saml?: unknown; invalidToken?: unknown } | undefined): string | undefined {
-  if (status === 403 && error?.saml === true) return 'reauthentication_required'
-  if (status === 403 && error?.invalidToken === true) return 'invalid_token'
+/** The code of a refusal, as a board answered it. */
+export function refusalCode(_status: number, error: { code?: string } | undefined): string | undefined {
   return error?.code
 }
 
 async function toError(response: Response): Promise<BoardError> {
   try {
-    const body = (await response.json()) as { error?: { code?: string; message?: string; hint?: unknown; saml?: unknown; invalidToken?: unknown } }
+    const body = (await response.json()) as { error?: { code?: string; message?: string; hint?: unknown } }
     // Retry-After in seconds, as a 429 says it: its date form isn't one a board sends.
     const retryAfter = response.status === 429 ? /^\d{1,6}$/.exec(response.headers.get('retry-after') ?? '')?.[0] : undefined
     const code = refusalCode(response.status, body.error)

@@ -25,7 +25,7 @@ export { syncTarget, type SyncTarget }
 import type { Identity } from './backend.ts'
 export type { Identity }
 
-/** A piece of the board's own deployment, writing as `actor` with full access. */
+/** A piece of the board's own code, writing as `actor` with full access. */
 export function deploymentIdentity(actor: string, handle: string): Identity {
   return {
     principal: { id: actor, kind: 'deployment', handle, access: FULL_ACCESS, expiresAt: null },

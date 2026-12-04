@@ -8,7 +8,7 @@ import { fakeQueue } from './queue.ts'
 
 // Several tasks made in one write, on a local board: `POST /tasks/batch`, and `tasks.createMany` on a handle.
 
-const ADA = 'vercel:user:u_ada'
+const ADA = 'local:user:u_ada'
 /** acme/web's workflows: let in only where a test grants them. */
 const CI = 'github:repo:123456'
 
@@ -153,7 +153,7 @@ describe('several tasks made at once', () => {
     await refused([{ text: 'waits for one it can not read', needs: [secret.id] }], /isn't a task/, workflow)
     expect(await listed(bo, 'channel=plans&state=all')).toEqual([])
     // An assignee that isn't its owner's, and more than a task waits for.
-    expect(code(await batch(ada, [...fine, { text: 'for someone else', for: 'vercel:user:u_bo+fixer' }], { channel: 'plans' }))).toEqual([400, 'invalid_request'])
+    expect(code(await batch(ada, [...fine, { text: 'for someone else', for: 'local:user:u_bo+fixer' }], { channel: 'plans' }))).toEqual([400, 'invalid_request'])
     expect(code(await batch(ada, [...fine, { text: 'waits for 21', needs: Array.from({ length: 21 }, (_, n) => String(n + 1)) }], { channel: 'plans' }))).toEqual([400, 'invalid_request'])
     expect(code(await batch(ada, [...fine, { text: '   ' }], { channel: 'plans' }))).toEqual([400, 'invalid_request'])
     expect(hidden.id).toEqual(expect.any(String))
@@ -215,7 +215,7 @@ describe('several tasks made at once', () => {
     await ada('POST', `/tasks/${ids[1]}/needs`, { needs: [ids[0]] })
     // An id that is someone else's to write with is refused, as a post's is: the board's own, and another client's key.
     expect(code(await batch(ada, plan, { id: '0f8fad5b-d9cb-8469-a165-70867728950e' }))).toEqual([400, 'invalid_request'])
-    expect(code(await batch(ada, plan, { id: 'key:vercel:user:u_bo:0123456789abcdef0123456789abcdef' }))).toEqual([400, 'invalid_request'])
+    expect(code(await batch(ada, plan, { id: 'key:local:user:u_bo:0123456789abcdef0123456789abcdef' }))).toEqual([400, 'invalid_request'])
     // A batch's id is its own: a task or a post made with the same one is another thing.
     expect((await ada('POST', '/tasks', { channel: 'work', text: 'a task of its own', id: 'release-42' })).status).toBe(201)
     expect(await listed(ada)).toHaveLength(5)

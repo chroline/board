@@ -8,7 +8,7 @@ import { board, type EventsState, type ExplainPrincipal } from '../src/server/in
 // names a grant takes, and the type of the principal `explain` asks about.
 
 const URL_ = 'https://board.example/api/board'
-const event = { cursor: '2', type: 'channel.created', createdAt: '2026-10-01T00:00:00.000Z', payload: { channel: 'dev', by: { actor: 'vercel:user:u_julian', principal: 'vercel:user:u_julian', profile: null } } }
+const event = { cursor: '2', type: 'channel.created', createdAt: '2026-10-01T00:00:00.000Z', payload: { channel: 'dev', by: { actor: 'local:user:u_julian', principal: 'local:user:u_julian', profile: null } } }
 
 const down = (): Response => {
   throw new TypeError('fetch failed')
@@ -105,5 +105,5 @@ describe('what a grant form takes from the package', () => {
 })
 
 // `ExplainPrincipal` is a type, so the type check is its test: without the export, this line fails `pnpm typecheck`.
-const whom: ExplainPrincipal = { project: 'web', environment: 'preview' }
+const whom: ExplainPrincipal = { github: 'acme/web', branch: 'main' }
 void whom

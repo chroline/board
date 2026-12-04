@@ -7,7 +7,7 @@ import { createMockState } from '@chat-adapter/tests'
 import { chatSdk, channels, type ChatSdkEvent, type ChatSdkOptions } from '../src/sync/chat-sdk.ts'
 import type { ReceivedEvent } from '../src/sync/provider.ts'
 import type { SyncUnit } from '../src/sync/fn.ts'
-import { BOARD_URL, caller, personToken, testBoard } from './harness.ts'
+import { BOARD_URL, caller, localUserToken, testBoard } from './harness.ts'
 
 const SECRET = 'telegram-test-secret'
 const GROUP = -1001234567890
@@ -79,7 +79,7 @@ const read = async (call: ReturnType<typeof caller>, channel: string) =>
 describe('chatSdk() on a real adapter, with no hooks', () => {
   it('mirrors a Telegram group both ways', async () => {
     const { api, board, say } = await setup({ [String(GROUP)]: 'support' })
-    const julian = caller(board.fetch, await personToken(), {})
+    const julian = caller(board.fetch, await localUserToken(), {})
 
     expect((await say(10, 'export is broken')).status).toBe(200)
     await vi.waitFor(async () => expect(await read(julian, 'support')).toHaveLength(1))
@@ -93,7 +93,7 @@ describe('chatSdk() on a real adapter, with no hooks', () => {
 
   it('keeps a new board root on the board, since a group is one conversation', async () => {
     const { api, board } = await setup({ [String(GROUP)]: 'support' })
-    const julian = caller(board.fetch, await personToken(), {})
+    const julian = caller(board.fetch, await localUserToken(), {})
     const { body } = await julian('POST', '/messages', { channel: 'support', text: 'board only' })
 
     const attach = await julian('POST', `/messages/${body.message.id}/sync`, { target: `telegram:${GROUP}` })
@@ -103,7 +103,7 @@ describe('chatSdk() on a real adapter, with no hooks', () => {
 
   it('knows a reaction by its webhook: a redelivery is the same reaction, a re-add is another', async () => {
     const { board, say, react } = await setup({ [String(GROUP)]: 'support' })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     await say(10, 'export is broken')
     await vi.waitFor(async () => expect(await read(julian, 'support')).toHaveLength(1))
 
@@ -139,7 +139,7 @@ describe('chatSdk() on Discord, whose reactions carry no ID', () => {
   it('keeps add, remove, and add apart, and stores each before the webhook answers', async () => {
     const adapter = createDiscordAdapter({ botToken: 'discord-token', publicKey: 'ab'.repeat(32), applicationId: '999' })
     const board = testBoard({ sync: { discord: chatSdk({ adapter }, channels({ 'G1:C1': 'support' })) } })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     // What Discord says about the reaction is the same each time; the gateway listener adds when it saw it.
     const data = { user_id: '42', channel_id: 'C1', message_id: 'M1', guild_id: 'G1', channel_type: 0, emoji: { id: null, name: '👍' }, user: { id: '42', username: 'ada' } }
     const forward = (type: 'ADD' | 'REMOVE', timestamp: number) =>
@@ -188,7 +188,7 @@ describe('chatSdk() hooks', () => {
         await sync.import('leads', { text: `${sync.event.author.name} on ${sync.event.platform}: ${sync.event.text}` })
       },
     }, { platform: 'tg', resolveChannel: async (name) => (name === 'support group' ? String(GROUP) : name) })
-    const julian = caller(board.fetch, await personToken(), {})
+    const julian = caller(board.fetch, await localUserToken(), {})
 
     await say(10, 'do you ship to Lima?')
     await vi.waitFor(async () => expect(await read(julian, 'leads')).toHaveLength(1))
@@ -204,7 +204,7 @@ describe('chatSdk() hooks', () => {
   it('keep Chat SDK state where you say', async () => {
     const state = createMockState()
     const { board, say } = await setup({ [String(GROUP)]: 'support' }, { state })
-    const julian = caller(board.fetch, await personToken())
+    const julian = caller(board.fetch, await localUserToken())
     await say(10, 'export is broken')
     await vi.waitFor(async () => expect(await read(julian, 'support')).toHaveLength(1))
     expect(state.cache.size).toBeGreaterThan(0)

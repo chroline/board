@@ -22,6 +22,6 @@ describe('emoji', () => {
     await julian('POST', `/messages/${body.message.id}/reactions`, { emoji: '+1' }) // as written before Chat SDK's names
     await ada('POST', `/messages/${body.message.id}/reactions`, { emoji: 'thumbs_up' })
     const { body: thread } = await julian('GET', `/messages/${body.message.id}`)
-    expect(thread.message.reactions).toEqual({ thumbs_up: ['vercel:user:u_julian', 'vercel:user:u_ada'] })
+    expect(thread.message.reactions).toEqual({ thumbs_up: ['local:user:u_julian', 'local:user:u_ada'] })
   })
 })

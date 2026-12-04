@@ -136,7 +136,7 @@ export function Tasks(props: { state: State; now: number; lead: ReactNode; where
 }
 
 /**
- * Where to look, when the board lists tasks a tree at a time: Vercel's does for a caller who doesn't
+ * Where to look, when the board lists tasks a tree at a time, as one may for a caller who doesn't
  * read every channel. Each place filters the list to it, and one that's still too big shows its own.
  */
 function Places({ channels, under }: { channels: string[]; under: string | undefined }) {

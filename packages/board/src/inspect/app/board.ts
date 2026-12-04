@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { BoardEventView, Explanation, GrantInput, GrantWriteOptions, InboxEntry, Me, MessageView, SchemaInput, SyncedView, TaskView } from '../../api/routes.ts'
-// `@vercel/board/access`, in an app of yours.
+// `@chroline/board/access`, in an app of yours.
 import { compileAccess } from '../../server/access.ts'
 import { board, BoardError, type Attachment, type EventsState, type ExplainPrincipal, type PostOptions, type ScheduleTiming } from '../../server/index.default.ts'
 // The one import an app of yours can't make, and doesn't need. There, this file starts with
@@ -22,7 +22,7 @@ import { refusal, said } from './words.ts'
 const meta = (name: string) => document.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content ?? ''
 
 /**
- * Served from an app (`@vercel/board/inspect`), the page acts as the app's handle, which isn't
+ * Served from an app (`@chroline/board/inspect`), the page acts as the app's handle, which isn't
  * whoever's visiting, so it writes only as a profile you name: never as yourself.
  */
 export const named = meta('inspect-named') === '1'
@@ -510,7 +510,7 @@ listeners.add(() => {
 /**
  * The tasks a filter keeps, a page at a time, into the store. Answers where the list ends for
  * now, or what the board refused it for: `tooWide` when the filter's tree holds more channels than
- * one list reads, as Vercel's board says for a caller who doesn't read every channel.
+ * one list reads, as a board may say for a caller who doesn't read every channel.
  */
 export async function loadTasks(filter: store.TaskFilter, after?: string): Promise<{ cursor: string; last: MessageView | undefined; more: boolean } | { refused: string; tooWide: boolean }> {
   try {

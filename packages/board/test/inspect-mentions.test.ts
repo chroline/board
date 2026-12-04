@@ -3,8 +3,8 @@ import type { BoardEventView, MessageView } from '../src/api/routes.ts'
 import * as store from '../src/inspect/app/store.ts'
 import { notice } from '../src/inspect/app/words.ts'
 
-const ME = { actor: 'vercel:user:u_julian', handle: 'julian' }
-const ADA = 'vercel:user:u_ada'
+const ME = { actor: 'local:user:u_julian', handle: 'julian' }
+const ADA = 'local:user:u_ada'
 
 function message(id: number, text: string, overrides: Partial<MessageView> = {}): MessageView {
   return {

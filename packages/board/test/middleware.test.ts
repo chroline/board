@@ -3,7 +3,7 @@ import { fakePlatform } from './sync-fixtures.ts'
 import { slack } from '../src/sync/slack.ts'
 import { channels } from '../src/sync/fn.ts'
 import type { Middleware, WriteSource } from '../src/server/index.ts'
-import { BOARD_URL, caller, deploymentToken, personToken, testBoard } from './harness.ts'
+import { BOARD_URL, caller, repoToken, personToken, testBoard } from './harness.ts'
 import { fakeQueue } from './queue.ts'
 import { memory } from '../src/store/memory.ts'
 
@@ -42,11 +42,9 @@ describe('middleware', () => {
       await next()
     }
     const board = testBoard({ middleware: [quarantine] })
-    // Without g2's every project on the team: the reader only reads feedback.
-    await board.revokeGrant('g2')
-    await board.createGrant({ principals: [{ kind: 'project', project: 'prj_marketing', environments: ['production'] }], can: { feedback: ['read'] } })
+    await board.createGrant({ principals: [{ kind: 'github', repository: 'acme/marketing' }], can: { feedback: ['read'] } })
     const julian = await person(board)
-    const reader = caller(board.fetch, await deploymentToken())
+    const reader = caller(board.fetch, await repoToken())
     const { id } = (await julian('POST', '/messages', { channel: 'feedback', text: 'checkout is slow' })).body.message
     const { id: dev } = (await julian('POST', '/messages', { channel: 'dev', text: 'private' })).body.message
     seen.length = 0

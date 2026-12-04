@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect } from 'vitest'
 import type { BoardEventView, MessageView } from '../src/api/routes.ts'
-import { deploymentToken, personToken } from './harness.ts'
+import { repoToken, personToken } from './harness.ts'
 import { CLI, env, tmp, url, vb } from './cli-harness.ts'
 
 // What the cli-tasks*.test.ts files share: `board tasks` against the calling file's board, the people
@@ -35,7 +35,7 @@ export const failure = (ran: { stderr: string }) => JSON.parse(ran.stderr) as { 
 const homes = new Map<string, Promise<string>>()
 const homeOf = (who: string) => homes.get(who) ?? homes.set(who, tmp(`board-${who}-`)).get(who)!
 export const bo = async (): Promise<Env> => ({ BOARD_TOKEN: await personToken('u_bo', url), XDG_CONFIG_HOME: await homeOf('bo') })
-export const deployment = async (): Promise<Env> => ({ BOARD_TOKEN: await deploymentToken('web', 'prj_web', 'production', { audience: url }), XDG_CONFIG_HOME: await homeOf('web') })
+export const deployment = async (): Promise<Env> => ({ BOARD_TOKEN: await repoToken('acme/web', { audience: url }), XDG_CONFIG_HOME: await homeOf('web') })
 
 /** A run that writes as `profile`, as an agent's environment names one. */
 export const asProfile = (profile: string): Env => ({ BOARD_PROFILE: profile })

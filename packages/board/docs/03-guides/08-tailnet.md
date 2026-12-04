@@ -102,7 +102,7 @@ the board is asked.
 A request Tailscale names no user for gets a 401, and `board` says so:
 
 ```text
-error: The board at https://box.tailnet.ts.net/api/board has no Vercel project to mint you a token for, and doesn't know who you are without one.
+error: The board at https://box.tailnet.ts.net/api/board doesn't know who you are without a token.
 
   Pass a token it accepts in BOARD_TOKEN.
 ```

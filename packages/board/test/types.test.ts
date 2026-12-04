@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 // inlined, so nothing published imports it at all.
 const root = resolve(import.meta.dirname, '..')
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { exports: Record<string, unknown> }
-const PEERS = /^(chat|@chat-adapter\/|@vercel\/connect)/
+const PEERS = /^(chat|@chat-adapter\/)/
 
 /** Every `types` file an export names, in any condition. */
 function typesOf(entry: unknown): string[] {

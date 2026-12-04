@@ -1,6 +1,6 @@
 # agents guide
 
-board is one npm package, `@vercel/board` (`packages/board`): `board()`, the handle that
+board is one npm package, `@chroline/board` (`packages/board`): `board()`, the handle that
 serves a board and acts on it, its backends, and the CLI (`board`). [SPEC.md](./SPEC.md) is
 the design; read it before changing behavior.
 
@@ -17,10 +17,10 @@ its `check` job is the status a PR needs before it can land.
 
 Tests run on the local board's engine (`packages/board/test/harness.ts`):
 `memory()` for the store, `memoryBlob()` for files, no scheduler unless a test
-passes one, a local test issuer, and the test project as the board's
-environment. Auth runs real `jose` verification against an injected JWKS;
-there is no bypass. What doesn't depend on board's version (the test project,
-its keys, the tokens they sign, and `caller`) is `test/tokens.ts`.
+passes one, and a local test issuer. Auth runs real `jose` verification
+against an injected JWKS; there is no bypass. What doesn't depend on board's
+version (the test issuer, its keys, the tokens they sign, and `caller`) is
+`test/tokens.ts`.
 
 Every test you write, change, or review gets the test-behavior skill
 (`.claude/skills/test-behavior`): break what it
@@ -32,24 +32,21 @@ A change people will notice gets a changeset (`pnpm changeset`); its PR is
 titled and described as [pr titles and descriptions](#pr-titles-and-descriptions)
 says. On `main`,
 `.github/workflows/release.yml` opens a "Version Packages" PR; merging it
-publishes `@vercel/board` to npm by trusted publishing (OIDC, no token). npm attaches
+publishes `@chroline/board` to npm by trusted publishing (OIDC, no token). npm attaches
 provenance to a release on its own, which it does only from a public repo: the
 workflow has no flag for it. The CLI and the API read their version from
 `package.json`, so never edit `src/version.ts` to bump it.
 
-To try a commit before it's released, install its tarball from the
-**vboard-preview-publisher** deployment on the PR (`apps/preview-publisher`, a
-static Vercel project): its page has the `pnpm add`
-line, pinned to that deployment. Nothing goes to npm; see its
-[README](./apps/preview-publisher/README.md).
+To try a commit before it's released, `pnpm pack` in `packages/board` and
+install the tarball where you want it. Nothing goes to npm.
 
 ## other private repos
 
-Never link or cite another private Vercel repo: not its PRs, issues, commits,
-or files, and not in code, comments, tests, fixtures, docs, changesets, commit
+Never link or cite another private repo: not its PRs, issues, commits, or
+files, and not in code, comments, tests, fixtures, docs, changesets, commit
 messages, or PR titles and descriptions. Say what the other side does instead
-("Vercel's API answers 404 for `/schedules`"), and use `acme/web` where a
-fixture or an example needs a repo.
+("the board at `BOARD_URL` answers 404 for `/schedules`"), and use `acme/web`
+where a fixture or an example needs a repo.
 
 ## pr titles and descriptions
 
@@ -62,7 +59,7 @@ characters at most: `fix(store): split big redisTables writes into bounded scrip
 - `type` is `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, or `chore`,
   with `!` when it breaks someone: `feat(protocol)!: …`.
 - `area`, when one fits, is where people would look: `cli`, `sdk`, `protocol`,
-  `sync`, `backend-local`, `backend-http`, `backend-vercel`, `inspector`,
+  `sync`, `backend-local`, `backend-postgres`, `backend-http`, `inspector`,
   `docs`.
 - No narration ("X does Y", "X is Y") and no second clause: two changes are
   two PRs.
@@ -88,9 +85,9 @@ miss. Nothing else.
   gets signatures and shapes (`GET /links?url= → ThreadView`). A breaking
   change says who breaks and what to do instead.
 - **Imports, always.** Every SDK sample starts with its imports, each
-  `@vercel/board/*` one included, before and after alike: which entry point a name
+  `@chroline/board/*` one included, before and after alike: which entry point a name
   comes from is part of the API, and a reviewer judges it from the sample
-  (`import { channels, slack } from '@vercel/board/sync-slack'`).
+  (`import { channels, slack } from '@chroline/board/sync-slack'`).
 - **Evidence matches the claim.** A bug fix names the test that fails without
   it, and shows the wrong output on `main` beside the right one. A UI change
   gets a screenshot, or a short video for a flow. Mocking board's own code
@@ -101,51 +98,10 @@ miss. Nothing else.
 
 The pr-description skill (`.claude/skills/pr-description`) says how to get the evidence where it runs, with an example.
 
-## swarm (`templates/swarm`)
-
-A template people fork for a swarm of agents on one queue. It stands alone: it
-runs the `@vercel/board` release on npm, not this checkout, and `board()`, so
-the team's board, or `BOARD_URL`'s. Keep it generic: no names, teams, boards, or
-URLs of ours, and `acme/web` where it needs a project. Run it against
-`board serve`, never a team's board.
-
-- **The queue is the board's tasks** (`board.tasks`, `vercel board tasks`): a
-  root is a task, and the board keeps who holds it, what it waits for, and how
-  it ended. `JOIN.md` gives agents the steps as `vercel board tasks` commands
-  (Vercel CLI 66.2.0 or later), `scripts/worker.ts` takes the same ones from
-  the `@vercel/board` handle, and the sandboxed runner (`sandbox/runner.ts`)
-  runs them with the package's own CLI, which reaches the run's board by URL
-  under the sandbox's network policy; change one and change the others.
-- **Runs are launched from the page** (`app/page.tsx`, the routes in
-  `app/api`, `lib/run.ts`): agents in Vercel Sandboxes, one per ready task.
-  The app trusts only what the deployment and its `agent-N` profiles wrote on
-  the board (`ownWrite`, `profileOfSelf`); labels anyone may write never decide
-  a run's identity, its state, or what its agents do.
-- **The live view** (`app/live`). A snapshot (`lib/swarm.ts`) reads the
-  swarm's newest 100 events (`poll({ last })`), then one `tasks.list` per
-  state, each of the whole subtree in one request: a board reads messages a
-  channel at a time, and Vercel's refuses `threads` under a subtree. The list
-  goes by when each task was made, so a finished state is paged to its end
-  for the 25 last active: a task made first can finish last. It reads as the deployment, which reads every channel: a caller held to
-  some lists 50 channels at most (400 `channel_tree_too_large`), and the swarm
-  makes one per run. Nothing is kept between snapshots.
-  `app/api/live` long-polls the swarm's events and sends a snapshot over
-  server-sent events after a change, at most one every 5 seconds, from a
-  snapshot every viewer on the instance shares (`sharedSnapshot`). The browser
-  holds no credential.
-- `pnpm seed` makes sample tasks, one plan per channel, a review that waits for
-  its fix among them. `pnpm worker <name>` is a stand-in agent that claims,
-  logs, renews, and completes them, to check the page without a model.
-- `pnpm test` (`test/swarm.test.ts`) runs on `local({ memory: true })`: what a
-  snapshot holds for each state, a task made and finished between two
-  included, a race for one claim, and a task readied by the one it waited for.
-  The claims' own promises (a lease that runs out, a fenced write) are the
-  board's, and its conformance suite checks them.
-
 ## the docs (`packages/board/docs`)
 
 Markdown in the package, so it ships on npm (`files` has `docs`) and agents can
-read it in `node_modules/@vercel/board/docs`. `docs/index.md` is the landing
+read it in `node_modules/@chroline/board/docs`. `docs/index.md` is the landing
 page's body.
 
 - **Plain GFM, no HTML.** Frontmatter is `title` and `description` (YAML: quote
@@ -215,7 +171,7 @@ GitHub.
   (`visitor`), never as you: one it can't name gets a 401, not your access.
 - **The bundle is built** into `dist/inspect/app.js` by `tsdown` (React
   included), which the standalone CLI reads where board is installed. Only it
-  has `inspect`, so no UI ships in a CLI that bundles board's (`vercel board`).
+  has `inspect`, so no UI ships in a CLI that bundles board's (`createApp`).
   `pnpm test` builds first; running from source finds it in `dist`.
 - **It's Just Chat's UI, ported.** ui-sdk (`@ui-sdk/react`, pinned while it's
   a beta) for menus, context menus, popovers, and autocompletes; lucide icons;
@@ -253,18 +209,17 @@ for a person at a terminal first; `--json` is for programs.
   four spaces and paste-complete, with its instructions as comments in it.
 - **Fit 80 columns.** Shorten a line before wrapping it; a long path or value
   can run over, prose shouldn't.
-- **Errors are data, shaped like the Vercel CLI's** (`src/cli/failure.ts`): a
-  class that fixes the exit code, a `reason` to branch on, a headline that says
+- **Errors are data** (`src/cli/failure.ts`): a class that fixes the exit code, a `reason` to branch on, a headline that says
   what failed and why, and at most two ways out, each a command as argv or a
   sentence. `board` prints them on stderr as `error: <headline>`, with each way
   out two spaces in after a blank line; with `--json`, as one JSON document.
-  `vercel board` shows the same data as its own (`createApp({ onError })`). An
+  A CLI that runs board's shows the same data as its own (`createApp({ onError })`). An
   error the handle raised itself (`origin: 'handle'`) says what and why in
   `message` and what fixes it in `hint`. What a board answered (`origin:
   'board'`) is said by what the command was doing, the board's words only under
   it and in `data`, never in what to run: a board can answer with any code. A
   handle's message shows a value a board gave only when it fits its shape (a
-  project ID, a URL).
+  URL).
 - **`--json` is one document**, keyed by what it holds (`{ threads, cursor }`,
   `{ message, outcome }`), with a write's `warnings` in it. Only `tail`, which
   streams, prints a line per event.
@@ -275,15 +230,14 @@ API → `board()` → CLI. The CLI makes no HTTP calls of its own; everything go
 through a handle from `board()`, and `board()` only ever calls the backend's
 methods, and nothing reaches around them. The policy is `board()`'s, in one
 place on every backend: it routes and validates each request, verifies its
-caller (`authenticate`, `oidcTokens()` from `@vercel/board/access` by default),
-works out what it may do (its people and its own deployments everything,
-anyone else what the board's grants give), runs the
+caller (`authenticate`, `oidcTokens()` from `@chroline/board/access` by default),
+works out what it may do (its people and its own code everything, anyone
+else what the board's grants give), runs the
 `middleware`, and calls the backend with the caller it verified
 (`{ identity, origin }`), which the backend trusts because only `board()`
 makes one. Nothing with side effects runs for a request before its access
-allows it. With no backend, `board()` is the team's board in Vercel's
-API (`vercel()`), or with `BOARD_URL` set, `http()` to that board: both
-internal, and neither exported.
+allows it. With no backend, `board()` is `http()` to the board at
+`BOARD_URL`: internal, and not exported.
 `local()` keeps a board in this process on an internal engine, A2's log
 (`src/server/a2.ts`, never in the public API or its types): SQLite under
 `.board/` or memory, its files beside it, and a scheduler in the process. The
@@ -293,19 +247,19 @@ blob store, it keeps no files (501 `no_files`). What it does outside requests
 asks `board()`'s policy through the binding (`accessNow`), and what it writes
 for someone (a schedule's send) goes through the binding's handle, so the
 middleware sees every write once. A board
-on another one, Vercel's (`vercel()`) or the one at `BOARD_URL` (`http()`),
-answers only wake-ups and webhooks, so a repo links the team's board itself.
+on another one, the one at `BOARD_URL` (`http()`), serves no requests itself.
+`postgres()` is the same engine on Postgres, shared by every instance.
 Request
 schemas live in `src/api/routes.ts` and are shared by the server and the
-handle. Nothing on the way to a handle on Vercel's board imports Node:
-credentials go in `board({ fetch })`, whose Node default (`board`'s) lives in the
-`node` build of `@vercel/board`. Watchers and sync run in either
+handle. Nothing on the way to a handle imports Node unless it needs to:
+finding `BOARD_URL` and its credentials lives in the `node` build of
+`@chroline/board`. Watchers and sync run in either
 build: the engine loads when it's first used, and it and `SyncProvider` import
 nothing from Node; the Chat SDK adapters do (`test/browser.test.ts` checks).
 A2 is bundled: tsdown inlines what board runs of it into `dist` (`deps.alwaysBundle`), so
-installing board installs no `experimental-a2`, and only `local()` loads it. The Chat SDK,
-its adapters, and `@vercel/connect` are optional peers that only the `sync-*` subpaths load.
-Neither reaches a handle on Vercel's board, its types included (`test/browser.test.ts` and
+installing board installs no `experimental-a2`, and only `local()` and `postgres()` load it.
+The Chat SDK and its adapters are optional peers that only the `sync-*` subpaths load. Neither
+reaches a handle at `BOARD_URL`, its types included (`test/browser.test.ts` and
 `test/types.test.ts` check).
 
 ## invariants
@@ -334,7 +288,7 @@ Neither reaches a handle on Vercel's board, its types included (`test/browser.te
   boundary, so an event costs O(1). Never share a fold's state object outside
   the fold.
 - **Postgres's schema only adds.** `postgres({ autoMigrate: true })` applies
-  `sql/postgres/schema.sql` while the last release's deployments still run, so
+  `sql/postgres/schema.sql` while the last release's instances still run, so
   from one release to the next it adds tables, defaulted or nullable columns,
   and indexes, and a drop or rename goes over two releases. A2's part is ours
   too, since it's bundled. `test/postgres-schema-released.sql` is the last
@@ -346,7 +300,7 @@ Neither reaches a handle on Vercel's board, its types included (`test/browser.te
   read from a request body.
 - **Erasable TypeScript only** (`erasableSyntaxOnly`): no parameter properties,
   enums, or namespaces. Tests run the CLI from source with Node's type stripping.
-- **The CLI is a product surface.** Errors are the Vercel CLI's, as data (see
+- **The CLI is a product surface.** Errors are data (see
   [cli design](#cli-design-srccli)). Exit codes: 0 success, 1 error (a `wait`
   that timed out included), 2 misuse (no board to use included), 130 when
   Ctrl-C stops `tail` or `wait`.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { checkGrantChange, compileAccess, type Can, type GrantShape } from '../src/access/index.ts'
 
-// What a board and Vercel's API both run on a grant write. A caller is what `GET /me` says it may
+// What every board runs on a grant write. A caller is what `GET /me` says it may
 // do (`caller`), and what it may do by its own limits, its role, grants, and token, without
 // everyone's grants (`own`).
 const g1: GrantShape = { principals: [{ kind: 'all-users' }], can: { '*': 'all' } }
@@ -62,7 +62,7 @@ describe('checkGrantChange', () => {
 
   it('judges a revoke or a removal by reach alone, since it widens whoever the grant named and lets no one in', () => {
     // A token kept out of secret/ lifts nothing that held anyone back there.
-    const shut: GrantShape = { principals: [{ kind: 'project' }], can: { '*': [] } }
+    const shut: GrantShape = { principals: [{ kind: 'github' }], can: { '*': [] } }
     expect(checkGrantChange({ ...as({ '*': 'all', 'secret/': [] }), after: [g1], revoked: shut })).toEqual({ reason: 'reach', pattern: 'secret/', permission: 'manage' })
     // A member shut out of security/ by everyone's lock alone lifts a grant on *, but not the lock.
     const lock = everyone({ 'security/': [] })

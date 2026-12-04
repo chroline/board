@@ -1,5 +1,5 @@
 // Data schemas: what a board's registry holds, and the rules a definition passes before it's kept.
-// Plain data and pure checks with no imports, so a board, Vercel's API, and a handle anywhere run
+// Plain data and pure checks with no imports, so a board and a handle anywhere run
 // the same ones.
 
 /** A schema's definition: a JSON Schema for an object, in structural keywords only. */
@@ -34,7 +34,7 @@ export function parseSchemaId(id: string): { name: string; version: number } | n
 const commitSha = { type: 'string', pattern: '^(?:[0-9a-f]{40}|[0-9a-f]{64})$', description: 'Full lowercase commit SHA' }
 
 /**
- * The schemas every board has, as Vercel's API has them: their names are reserved, so no one
+ * The schemas every board has: their names are reserved, so no one
  * registers a version of one. They may use what a registered schema can't (`pattern`): they're the
  * board's own, and never change.
  */
@@ -48,17 +48,6 @@ export const BUILT_IN_SCHEMAS: readonly { name: string; version: number; descrip
       additionalProperties: false,
       required: ['sha', 'title'],
       properties: { sha: commitSha, title: { type: 'string', minLength: 1, maxLength: 1024 } },
-    },
-  },
-  {
-    name: 'vercel-deployment',
-    version: 1,
-    description: 'A Vercel deployment, by its URL and optionally the commit it was built from.',
-    schema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['url'],
-      properties: { url: { type: 'string', format: 'uri', pattern: '^https://', maxLength: 2048 }, gitSha: commitSha },
     },
   },
 ]

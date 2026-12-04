@@ -3,23 +3,28 @@ import { board } from '../src/server/index.ts'
 import { http } from '../src/backend-http/index.ts'
 import { conformance } from '../src/conformance/index.ts'
 import type { GrantInput } from '../src/api/routes.ts'
-import { bearer, BOARD_URL, caller, deploymentToken, personToken, testBoard, workflowToken } from './harness.ts'
+import { bearer, BOARD_URL, caller, members, memberToken, repositoryId, repoToken, testBoard as harnessBoard, workflowToken } from './harness.ts'
 import { fakeQueue } from './queue.ts'
 
 type Fetch = (request: Request) => Promise<Response>
 
-/** A board with a scheduler that lets in v0's production deployments and acme/web's runs everywhere, as their own grants. */
+/** A test board whose people are its members, none of them its owner: the kit runs as one, whom a lock can shut out. */
+const testBoard = (options: Parameters<typeof harnessBoard>[0] = {}) => harnessBoard({ authenticate: members(), ...options })
+/** A member's credential, as the kit runs with it. */
+const personToken = memberToken
+
+/** A board with a scheduler that lets in acme/v0's runs and acme/web's everywhere, as their own grants. */
 async function ownPrincipals() {
   const team = testBoard({ scheduler: fakeQueue().scheduler })
-  await team.createGrant({ principals: [{ kind: 'project', project: 'prj_v0', environments: ['production'] }], can: { '*': 'all' } })
+  await team.createGrant({ principals: [{ kind: 'github', repository: 'acme/v0' }], can: { '*': 'all' } })
   await team.createGrant({ principals: [{ kind: 'github', repository: 'acme/web' }], can: { '*': 'all' } })
   return team
 }
 
-/** A board with a scheduler that grants v0's deployments in `environment` what `can` says, before any test request. */
-async function grantingV0(environment = 'production', can: GrantInput['can'] = { '*': 'all' }) {
+/** A board with a scheduler that grants acme/v0's runs what `can` says, before any test request. */
+async function grantingV0(can: GrantInput['can'] = { '*': 'all' }) {
   const board = testBoard({ scheduler: fakeQueue().scheduler })
-  await board.createGrant({ principals: [{ kind: 'project', project: 'prj_v0', environments: [environment] }], can })
+  await board.createGrant({ principals: [{ kind: 'github', repository: 'acme/v0' }], can })
   return board
 }
 
@@ -78,10 +83,8 @@ const NARROWED = [
 ]
 const NO_CAN = "this run can't call the board with an x-board-can header"
 
-/** The grants checks a board without team roles skips, and why: a run names no viewer, and grants don't cross teams yet. */
-const NO_ROLES = ['caps a person by their team role, so a viewer reads but neither posts nor manages', 'name a viewer in principals to check it: a board without team roles caps no one']
-const NO_APPS = ['names an app by its slug or client ID, keeps it by client ID, and every app as a group', 'name an app in principals to check it: a local board has no apps']
-const CROSS_TEAM = ['lets a project on another team in, in its environments', "grants across teams aren't specified yet: what a project on another team needs, and what all-projects means for one, comes later"]
+/** The grants checks a board without roles skips, and why: a run names no viewer. */
+const NO_ROLES = ['caps a person by their role, so a viewer reads but neither posts nor manages', 'name a viewer in principals to check it: a board without roles caps no one']
 /** The tasks check a board's own code skips: its profiles are `board:client:<profile>`, principals of their own. */
 /** The tasks check that sends headers of its own: a profile, narrowed to no `manage`. */
 const TASKS_OWNED = 'lets a profile change only the tasks it made, and its principal all of them'
@@ -110,48 +113,6 @@ function broken(fetch: Fetch, change: { request?: (url: URL) => void; body?: (te
   }
 }
 
-/** A board in front of `fetch` from before `path`: a registration drops it, as its schema did. */
-function withoutPath(fetch: Fetch): Fetch {
-  return async (request) => {
-    if (request.method !== 'POST' || !new URL(request.url).pathname.endsWith('/watchers')) return fetch(request)
-    const { path: _path, ...body } = await request.json()
-    return fetch(new Request(request, { body: JSON.stringify(body) }))
-  }
-}
-
-/**
- * A board in front of `fetch` that wakes by path, as the team board does: it refuses a path from a
- * person, and keeps each owner's path (and a preview's branch) itself, beside the registration the
- * board under it holds, which wakes nothing.
- */
-function wakingByPath(fetch: Fetch): Fetch {
-  const paths = new Map<string, { path: string; branch?: string }>()
-  const shown = (found: { owner: string }) => ({ ...found, ...paths.get(found.owner) })
-  return async (request) => {
-    const url = new URL(request.url)
-    if (request.method === 'POST' && url.pathname.endsWith('/watchers')) {
-      const { path, branch, ...body } = await request.json()
-      const claims = JSON.parse(Buffer.from(request.headers.get('authorization')!.split('.')[1]!, 'base64url').toString())
-      if (path && claims.user_id) return Response.json({ error: { code: 'not_a_project', message: "a path is on the caller's own project" } }, { status: 403 })
-      const response = await fetch(new Request(request, { body: JSON.stringify(body) }))
-      if (!response.ok) return response
-      const made = await response.json()
-      if (path) paths.set(made.owner, { path, ...(branch ? { branch } : {}) })
-      else paths.delete(made.owner)
-      return Response.json(shown(made))
-    }
-    const response = await fetch(request)
-    if (!response.headers.get('content-type')?.includes('application/json')) return response
-    if (request.method === 'GET' && url.pathname.endsWith('/watchers')) {
-      const { watchers } = await response.json()
-      return Response.json({ watchers: watchers.map(shown) }, { status: response.status })
-    }
-    if (request.method === 'GET' && url.pathname.replace(/\/$/, '') === new URL(BOARD_URL).pathname)
-      return Response.json({ wake_by_path: true, ...(await response.json()) }, { status: response.status })
-    return response
-  }
-}
-
 /** The watcher and sync checks' statuses, in order. */
 const watcherStatuses = (report: Awaited<ReturnType<typeof conformance>>) =>
   report.checks.filter((check) => check.group === 'watchers' || check.group === 'sync').map((check) => check.status)
@@ -168,10 +129,10 @@ describe('the conformance kit', () => {
     // withHeaders stands in for withCan, so the narrowing checks run too.
     expect(report.checks.filter((check) => [...NARROWED, ...GRANTS_NARROWED].includes(check.name)).map((check) => check.status)).toEqual([...NARROWED, ...GRANTS_NARROWED].map(() => 'passed'))
     expect(report.checks.filter((check) => [...HEADERS, 'shows no session on a message, its event, or you'].includes(check.name)).map((check) => check.status)).toEqual(Array(5).fill('passed'))
-    expect(skipped(report)).toEqual([NO_ROLES, NO_APPS, LOCKED_OUT, CROSS_TEAM])
+    expect(skipped(report)).toEqual([NO_ROLES, LOCKED_OUT])
     expect(report).toMatchObject({ ok: true, url: BOARD_URL })
     // Every grant it made is gone, the ones that closed a pattern to everyone included.
-    expect((await client.grants()).map((grant) => grant.id)).toEqual(['g1', 'g2', 'g3'])
+    expect((await client.grants()).map((grant) => grant.id)).toEqual(['g1'])
     expect([...new Set(report.checks.map((check) => check.group))]).toEqual(['core', 'paging', 'search', 'schedules', 'tasks', 'grants', 'schemas', 'attachments', 'watchers', 'sync'])
     expect(report.checks.filter((check) => check.group === 'tasks').map((check) => check.status)).toEqual(Array.from({ length: 24 }, () => 'passed'))
     const { messages } = await client.channel('conformance').messages({ limit: 500 })
@@ -194,11 +155,9 @@ describe('the conformance kit', () => {
       [NARROWED[1], NO_CAN],
       [NARROWED[2], NO_CAN],
       NO_ROLES,
-      NO_APPS,
       ...GRANTS_NARROWED.map((name) => [name, NO_CAN]),
       NEVER_LOCKED_OUT,
       LOCKED_OUT,
-      CROSS_TEAM,
       [NARROWED[3], NO_CAN],
       [NARROWED[4], NO_CAN],
       [NARROWED[5], NO_CAN],
@@ -361,7 +320,7 @@ describe('the conformance kit', () => {
       return old.fetch(again(request, { ...body, lockMeOut: true }))
     }
     expect(lockout(await conformance(await clientOf(strict)))).toMatchObject({ status: 'failed', detail: 'a grant that says lockMeOut: expected it made, got 400 invalid_request' })
-    expect((await old.grants()).map((grant) => grant.id)).toEqual(['g1', 'g2', 'g3'])
+    expect((await old.grants()).map((grant) => grant.id)).toEqual(['g1'])
   }, 60_000)
 
   it('fails a board that makes part of a batch of grants it refuses, and revokes what it made of it', async () => {
@@ -378,7 +337,7 @@ describe('the conformance kit', () => {
       return response
     }
     expect(batch(await conformance(await clientOf(piecemeal)))).toMatchObject({ status: 'failed', detail: expect.stringMatching(/^the grants after a batch that was refused: expected /) })
-    expect((await board.grants()).map((grant) => grant.id)).toEqual(['g1', 'g2', 'g3'])
+    expect((await board.grants()).map((grant) => grant.id)).toEqual(['g1'])
   }, 60_000)
 
   it('fails a board that ignores x-board-can, and skips its checks where it can\'t send the header', async () => {
@@ -407,9 +366,9 @@ describe('the conformance kit', () => {
 
   it("leaves a token's registration as it was: one with watchers or a sync is skipped, and an empty one is checked", async () => {
     const board = await grantingV0()
-    const v0 = caller(board.fetch, await deploymentToken('v0', 'prj_v0', 'production'))
-    const asV0 = await clientAs(board.fetch, () => deploymentToken('v0', 'prj_v0', 'production'))
-    const narrowedV0 = { withCan: withCan(board.fetch, () => deploymentToken('v0', 'prj_v0', 'production')) }
+    const v0 = caller(board.fetch, await repoToken('acme/v0'))
+    const asV0 = await clientAs(board.fetch, () => repoToken('acme/v0'))
+    const narrowedV0 = { withCan: withCan(board.fetch, () => repoToken('acme/v0')) }
     const registered = async () => (await v0('GET', '/watchers')).body.watchers.map(({ hash: _hash, ...rest }: { hash: string }) => rest)
     for (const registration of [
       // A sync elsewhere with no watchers of its own, and watchers with no sync.
@@ -420,55 +379,15 @@ describe('the conformance kit', () => {
       const before = await registered()
       const report = await conformance(asV0, narrowedV0)
       // What registers is skipped; noSync, an account lookup, and a narrowed caller's refused registration register nothing.
-      expect(watcherStatuses(report)).toEqual(['skipped', 'skipped', 'passed', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'passed', 'skipped'])
+      expect(watcherStatuses(report)).toEqual(['skipped', 'passed', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'passed', 'skipped'])
       expect(await registered()).toEqual(before)
     }
     // One with nothing in it is checked, and is left as it was.
-    const empty = { owner: 'vercel:project:prj_v0:production', url: null, watch: {}, sync: [] }
+    const empty = { owner: `github:repo:${repositoryId('acme/v0')}`, url: null, watch: {}, sync: [] }
     expect((await v0('POST', '/watchers', { watch: {} })).status).toBe(200)
     const report = await conformance(asV0, narrowedV0)
-    expect(watcherStatuses(report)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
+    expect(watcherStatuses(report)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
     expect(await registered()).toEqual([empty])
-  })
-
-  it('replaces nothing on a board from before `path`, which reads one as a registration with nothing in it', async () => {
-    const older = withoutPath((await grantingV0()).fetch)
-    const v0 = caller(older, await deploymentToken('v0', 'prj_v0', 'production'))
-    const asV0 = await clientAs(older, () => deploymentToken('v0', 'prj_v0', 'production'))
-    const narrowedV0 = { withCan: withCan(older, () => deploymentToken('v0', 'prj_v0', 'production')) }
-    const watching = { url: null, watch: { fix: { tail: 'feedback' } }, sync: [] }
-    expect((await v0('POST', '/watchers', watching)).status).toBe(200)
-    expect(watcherStatuses(await conformance(asV0, narrowedV0))).toEqual(['skipped', 'skipped', 'passed', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'passed', 'skipped'])
-    expect((await v0('GET', '/watchers')).body.watchers).toMatchObject([watching])
-    // An empty one fails the check, since the board took the path, and is left as it was.
-    expect((await v0('POST', '/watchers', { watch: {} })).status).toBe(200)
-    const report = await conformance(asV0, narrowedV0)
-    expect(report.checks.filter((check) => check.status === 'failed')).toMatchObject([
-      { name: 'wakes by path only where its discovery says so, and only a Vercel project', detail: 'a path, on a board that wakes nothing: expected 501 no_wake_by_path, and it succeeded' },
-    ])
-    expect((await v0('GET', '/watchers')).body.watchers).toMatchObject([{ url: null, watch: {} }])
-  })
-
-  it("passes a board that wakes by path, which a project registers on and gets back, and refuses anyone else's", async () => {
-    const byPath = wakingByPath((await grantingV0()).fetch)
-    const v0 = caller(byPath, await deploymentToken('v0', 'prj_v0', 'production'))
-    expect((await v0('POST', '/watchers', { path: '/api/board', watch: {} })).status).toBe(200)
-    const report = await conformance(await clientAs(byPath, () => deploymentToken('v0', 'prj_v0', 'production')), { withCan: withCan(byPath, () => deploymentToken('v0', 'prj_v0', 'production')) })
-    expect(watcherStatuses(report)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
-    expect((await v0('GET', '/watchers')).body.watchers).toMatchObject([{ url: null, path: '/api/board', watch: {} }])
-    // A person's token names no project to wake.
-    const personal = wakingByPath(testBoard({ scheduler: fakeQueue().scheduler }).fetch)
-    const person = await conformance(await clientOf(personal), { withCan: withCan(personal) })
-    expect(watcherStatuses(person)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
-  })
-
-  it("checks a preview's path with its branch, and gives the branch back", async () => {
-    const byPath = wakingByPath((await grantingV0('preview')).fetch)
-    const preview = caller(byPath, await deploymentToken('v0', 'prj_v0', 'preview'))
-    expect((await preview('POST', '/watchers', { path: '/api/board', branch: 'jb/watchers', watch: {} })).status).toBe(200)
-    const report = await conformance(await clientAs(byPath, () => deploymentToken('v0', 'prj_v0', 'preview')), { withCan: withCan(byPath, () => deploymentToken('v0', 'prj_v0', 'preview')) })
-    expect(watcherStatuses(report)).toEqual(['passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed', 'passed'])
-    expect((await preview('GET', '/watchers')).body.watchers).toMatchObject([{ url: null, path: '/api/board', branch: 'jb/watchers', watch: {} }])
   })
 
   it('skips paging back on a board from before `older`, and fails one that lists a thread twice', async () => {
@@ -531,9 +450,7 @@ describe('the conformance kit', () => {
       ['schedules', 'skipped', "not kept here: this board has no scheduler, so it can't send later"],
       ['schedules', 'skipped', "not kept here: this board has no scheduler, so it can't send later"],
       ['grants', 'skipped', NO_ROLES[1]],
-      ['grants', 'skipped', NO_APPS[1]],
       ['grants', 'skipped', LOCKED_OUT[1]],
-      ['grants', 'skipped', CROSS_TEAM[1]],
       ['attachments', 'skipped', 'not kept here: this board keeps no files'],
       ['attachments', 'skipped', 'not kept here: this board keeps no files'],
       ['attachments', 'skipped', 'not kept here: this board keeps no files'],
@@ -720,13 +637,10 @@ describe('the conformance kit', () => {
     expect(failed(await conformance(await clientOf(reversed)))).toEqual([[BATCH, expect.stringMatching(/^a batch's tasks, in the order it gave them: expected \["conformance: batched, waits for the one after it",/)]])
   }, 60_000)
 
-  it('leaves the grants as it found them as a project, which a grant keeps in what it closes, and as a run no grant could keep in, which skips closing', async () => {
+  it('leaves the grants as it found them as a run no grant could keep in, which skips closing', async () => {
     const team = await ownPrincipals()
     const grantIds = async () => (await team.grants()).map((grant) => grant.id)
     const before = await grantIds()
-    const asProject = await conformance(await clientAs(team.fetch, () => deploymentToken('v0', 'prj_v0', 'production')))
-    expect(asProject.checks.filter((check) => check.group === 'grants' && check.status === 'failed')).toEqual([])
-    expect(await grantIds()).toEqual(before)
     const asRun = await conformance(await clientAs(team.fetch, () => workflowToken()))
     expect(asRun.checks.filter((check) => check.detail?.startsWith('closing a pattern to everyone')).map((check) => check.name)).toEqual([
       'lets the most specific pattern decide, then the closest principal there, and adds up ties',
@@ -754,8 +668,8 @@ describe('the conformance kit', () => {
   it('refuses principals that are its own before it writes anything, which the checks would change under it', async () => {
     const team = await ownPrincipals()
     const before = (await team.grants()).map((grant) => grant.id)
-    const asProject = await clientAs(team.fetch, () => deploymentToken('v0', 'prj_v0', 'production'))
-    await expect(conformance(asProject, { principals: { project: 'prj_v0' } })).rejects.toThrow("principals.project is this run's own project, prj_v0")
+    const asPerson = await clientOf(team.fetch)
+    await expect(conformance(asPerson, { principals: { user: 'u_julian' } })).rejects.toThrow("principals.user is this run's own user, u_julian")
     expect((await team.channel('conformance').messages({ limit: 10 })).messages).toEqual([])
     expect((await team.grants()).map((grant) => grant.id)).toEqual(before)
     const asRun = await clientAs(team.fetch, () => workflowToken())
@@ -774,7 +688,7 @@ describe('the conformance kit', () => {
     const find = (name: string) => report.checks.find((check) => check.name === name)
     expect(find(GRANTS_NARROWED[1]!)).toMatchObject({ status: 'failed', detail: 'a grant on conformance/grants/ from a caller narrowed out of conformance/grants/secret/: expected 403, and it made the grant' })
     expect(find(GRANTS_NARROWED[2]!)).toMatchObject({ status: 'failed', detail: 'a grant from a caller narrowed out of conformance/grants/open/, which everyone reads: expected 403, and it made the grant' })
-    expect((await board.grants()).map((grant) => grant.id)).toEqual(['g1', 'g2', 'g3'])
+    expect((await board.grants()).map((grant) => grant.id)).toEqual(['g1'])
     // And skips them where it can't send the header.
     const without = await conformance(await clientOf(board.fetch))
     expect(without.checks.filter((check) => GRANTS_NARROWED.includes(check.name)).map((check) => [check.status, check.detail])).toEqual(GRANTS_NARROWED.map(() => ['skipped', NO_CAN]))
@@ -828,8 +742,8 @@ describe('the conformance kit', () => {
 
   it('skips the @sync check for a token that syncs elsewhere, but not where the kit posts', async () => {
     const can = { conformance: ['read', 'post', 'react', 'label'], 'elsewhere/': ['sync'] } as const
-    const board = await grantingV0('production', can)
-    const report = await conformance(await clientAs(board.fetch, () => deploymentToken('v0', 'prj_v0', 'production')))
+    const board = await grantingV0(can)
+    const report = await conformance(await clientAs(board.fetch, () => repoToken('acme/v0')))
     expect(report.checks.find((check) => check.name === 'hands a sync each message change as a match of its @sync watcher')).toMatchObject({
       status: 'skipped',
       detail: "this token can't sync in conformance",
@@ -881,7 +795,7 @@ describe('the conformance kit', () => {
   it('reports finding threads by text, and reading under a pattern, as not kept here on a board that answers 501 not_supported', async () => {
     const board = testBoard({ scheduler: fakeQueue().scheduler })
     const asked: string[] = []
-    // A board with no index for either, as one on Vercel's API: its thread list says so.
+    // A board with no index for either: its thread list says so.
     const unindexed: Fetch = async (request) => {
       const url = new URL(request.url)
       if (!url.pathname.endsWith('/threads') || !(url.searchParams.has('text') || url.searchParams.get('channel')?.endsWith('/'))) return board.fetch(request)

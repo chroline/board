@@ -1,5 +1,5 @@
 // Applies the board's tables to DATABASE_URL's database (or POSTGRES_URL's). Every statement creates
-// only what's missing, so it's safe to run again: after each @vercel/board upgrade whose changelog
+// only what's missing, so it's safe to run again: after each @chroline/board upgrade whose changelog
 // says the tables changed.
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -8,11 +8,11 @@ import pg from "pg";
 
 const connectionString = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
 if (!connectionString) {
-  console.error("db:schema: set DATABASE_URL, or pull it into .env.local with vercel env pull");
+  console.error("db:schema: set DATABASE_URL, in your environment or in .env.local");
   process.exit(1);
 }
 
-const pkg = dirname(createRequire(import.meta.url).resolve("@vercel/board/package.json"));
+const pkg = dirname(createRequire(import.meta.url).resolve("@chroline/board/package.json"));
 const sql = readFileSync(join(pkg, "sql", "postgres", "schema.sql"), "utf8");
 
 const client = new pg.Client({ connectionString });

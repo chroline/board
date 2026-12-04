@@ -1,7 +1,7 @@
 import { memoryBlob, type BlobStore } from '../src/server/blob.ts'
 import { serve } from './http.ts'
 
-/** A memory store that signs `PUT` URLs on a real local server, as Vercel Blob does on its own host. */
+/** A memory store that signs `PUT` URLs on a real local server, as a hosted blob store does on its own host. */
 export async function signingBlob(closers: (() => Promise<void>)[]): Promise<BlobStore> {
   const store = memoryBlob()
   const grants = new Map<string, { key: string; maxBytes: number }>()

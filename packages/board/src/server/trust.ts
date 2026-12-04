@@ -33,26 +33,17 @@ export type AccessState = {
 }
 
 /**
- * The grants a board starts with, as a team's board in Vercel's API does: g1, every person may do
- * everything (no team roles cap it here), g2, every project on the board's team, in every
- * environment, reads, posts, reacts, labels, and syncs everywhere, and g3, every app on the team,
- * reads, posts, reacts, and labels. A local board has no apps, so g3 names no one here, but the
- * defaults are the same everywhere. Revoke or change them like any other.
+ * The grant a board starts with: g1, every person may do everything (no roles cap it here). Revoke
+ * or change it like any other.
  */
 const STARTING_GRANTS: Record<string, GrantRow> = {
   1: { id: 1, event: null, principals: [{ kind: 'all-users' }], can: { '*': 'all' }, by: null, at: null },
-  2: {
-    id: 2,
-    event: null,
-    principals: [{ kind: 'all-projects', environments: ['production', 'preview', 'development'] }],
-    can: { '*': ['read', 'post', 'react', 'label', 'sync'] },
-    by: null,
-    at: null,
-  },
-  3: { id: 3, event: null, principals: [{ kind: 'all-apps' }], can: { '*': ['read', 'post', 'react', 'label'] }, by: null, at: null },
 }
 
-/** The access session before its first event: the grants every board starts with. */
+/**
+ * The access session before its first event: the grant every board starts with. Made grants count
+ * from g4, as they always have, so a log keeps its grants' IDs.
+ */
 export const startingAccess = (): AccessState => ({ grants: structuredClone(STARTING_GRANTS), nextGrant: 4 })
 
 /** The access session's fold. */
@@ -86,8 +77,8 @@ export function foldAccess(state: AccessState, event: AccessEvent): AccessState 
 
 export const accessReducer = reducer({
   contract: accessContract,
-  // v4 since it keeps no tokens: the grants are folded again from the log, without them.
-  name: 'board.access.v4',
+  // v5 since it starts with one grant: the grants are folded again from the log.
+  name: 'board.access.v5',
   initialState: startingAccess(),
 }).fold(foldAccess)
 
@@ -103,16 +94,10 @@ function principalView(principal: GrantPrincipal): PrincipalView {
   switch (principal.kind) {
     case 'user':
       return { kind: 'user', userId: principal.userId, email: principal.email ?? null }
-    case 'project':
-      return { kind: 'project', projectId: principal.projectId, name: principal.name ?? null, environments: [...principal.environments], teamId: principal.teamId ?? null }
     case 'github':
       return { ...principal, repositoryId: principal.repositoryId ?? null }
     case 'oidc':
       return { kind: 'oidc', issuer: principal.issuer, claims: Object.fromEntries(Object.entries(principal.claims).map(([name, value]) => [name, typeof value === 'string' ? value : [...value]])) }
-    case 'all-projects':
-      return { kind: 'all-projects', environments: [...principal.environments] }
-    case 'app':
-      return { kind: 'app', clientId: principal.clientId, name: principal.name ?? null }
     default:
       return { kind: principal.kind }
   }
@@ -122,7 +107,7 @@ const grantView = (row: GrantRow): GrantView => ({
   id: grantId(row.id),
   principals: row.principals.map(principalView),
   can: Object.fromEntries(Object.entries(row.can).map(([pattern, grant]) => [pattern, grant === 'all' ? 'all' : [...grant]])) as GrantView['can'],
-  // A local board has no team roles.
+  // A local board has no roles.
   capped: false,
   by: row.by,
   at: row.at === null ? null : new Date(row.at).toISOString(),
@@ -132,25 +117,18 @@ const storedGrant = (row: GrantRow): StoredGrant => ({ id: grantId(row.id), prin
 
 /**
  * The principal an explain query names, as a token of its would make it: a person by user ID, a
- * project's deployment in one environment (production unless it says) on the board's team, a
  * repository's run with what it says of its workflow, branch (main unless it says), and event, or an issuer's token with
  * its claims. A board that verifies tokens itself looks no names up, so a name is a 400.
  */
-function principalNamed(query: Protocol['explain']['input'], team: string | null, logins: boolean): Known {
+function principalNamed(query: Protocol['explain']['input'], logins: boolean): Known {
   if (query.user !== undefined) {
     if (query.user.includes('@')) {
       if (!logins) throw badRequest(`this board can't look up ${query.user}: it verifies tokens itself, so name the user by ID`)
       // Where people are their logins, one is the user's ID, as a grant keeps it.
       const login = query.user.toLowerCase()
-      return { id: `vercel:user:${login}`, kind: 'person', handle: login }
+      return { id: `local:user:${login}`, kind: 'person', handle: login }
     }
-    return { id: `vercel:user:${query.user}`, kind: 'person', handle: query.user }
-  }
-  if (query.project !== undefined) {
-    if (!/^prj_[A-Za-z0-9]+$/.test(query.project)) throw badRequest(`this board can't look up the project ${query.project}: it verifies tokens itself, so name it by ID, prj_…`)
-    const environment = query.environment ?? 'production'
-    const claims = { project_id: query.project, environment, ...(team !== null ? { owner_id: team } : {}) }
-    return { id: `vercel:project:${query.project}:${environment}`, kind: 'deployment', handle: query.project, facts: { issuer: 'vercel', iss: '', claims, ...(team !== null ? { team } : {}) } }
+    return { id: `local:user:${query.user}`, kind: 'person', handle: query.user }
   }
   if (query.github !== undefined) {
     const repository = query.github
@@ -181,7 +159,7 @@ function principalNamed(query: Protocol['explain']['input'], team: string | null
 /**
  * Whether `principal` is the board's owner: its local user, the one a local issuer (`board serve`'s)
  * mints a token for. A host's verifier can return any ID, `local:user:` ones included, so what it
- * made is never the owner. Everyone else, a person on the team included, changes grants as
+ * made is never the owner. Everyone else, another person included, changes grants as
  * `manage` lets them, so a grant on people holds against people.
  */
 const isOwner = (principal: Identity['principal']) => principal.kind === 'person' && principal.id.startsWith('local:user:') && principal.facts?.issuer !== 'host'
@@ -254,7 +232,7 @@ const THIS_GRANT: Named = { what: 'this grant', doing: 'this grant' }
 
 /**
  * A refusal unless `standing` may change grants so, with `after` as they'd be:
- * `checkGrantChange`'s rule, which Vercel's API runs too. `changed` is a grant made or widened,
+ * `checkGrantChange`'s rule. `changed` is a grant made or widened,
  * `revoked` one revoked, removed from, or updated, as it was. What the caller may not do is a 403;
  * what it may, and couldn't take back, a 409 `grant_lockout`. A refusal that involves a stored
  * grant names its patterns only to whoever may list the grants.
@@ -304,7 +282,7 @@ const ISSUER: Named = { what: 'naming an oidc issuer', doing: 'naming an oidc is
  * name an oidc issuer. A removal goes by who a principal is; an add joins one the grant names
  * already. `issuers` are the ones the board's rules trust.
  */
-async function updated(identity: Identity, state: AccessState, { id, add, remove, can, lockMeOut }: Protocol['updateGrant']['input'], issuers: readonly string[], accessIn: AccessIn, team: string | null, logins: boolean) {
+async function updated(identity: Identity, state: AccessState, { id, add, remove, can, lockMeOut }: Protocol['updateGrant']['input'], issuers: readonly string[], accessIn: AccessIn, logins: boolean) {
   const index = indexOf(id)
   const row = index === null ? undefined : state.grants[index]
   if (!row) {
@@ -319,14 +297,14 @@ async function updated(identity: Identity, state: AccessState, { id, add, remove
   const others = grantIssuers(Object.values(state.grants).filter((other) => other.id !== row.id).map(storedGrant))
   let principals = [...row.principals]
   for (const input of remove ?? []) {
-    const removal = checkPrincipal(input, [...issuers, ...others], true, null, logins)
+    const removal = checkPrincipal(input, [...issuers, ...others], true, logins)
     const kept = principals.filter((principal) => !removes(removal, principal))
     if (kept.length === principals.length) throw badRequest(`${id} doesn't name that ${removal.kind} principal`, 'not_in_grant')
     principals = kept
   }
   for (const input of add ?? []) {
     // Checked against every issuer it would sit beside: its own grant's, and those it adds before it.
-    const added = checkPrincipal(input, [...issuers, ...others, ...grantIssuers([{ principals }])], false, team, logins)
+    const added = checkPrincipal(input, [...issuers, ...others, ...grantIssuers([{ principals }])], false, logins)
     const at = principals.findIndex((principal) => joined(added, principal) !== null)
     if (at === -1) principals.push(added)
     else principals[at] = joined(added, principals[at]!)!
@@ -353,8 +331,6 @@ export function createTrust(options: {
   accessNow: (principal: Known, grants?: readonly StoredGrant[]) => Promise<Access | null>
   /** What decides a channel for a principal, under board()'s grants. */
   explain: (principal: Known, channel: string) => Promise<Decided>
-  /** The board's own Vercel team, where it's known: a project a grant names is kept on it, and one explain names is taken to be on it. */
-  team: () => Promise<string | null>
   /** Whether board()'s verifier names people by their logins: a grant then names a user by one. */
   logins?: () => boolean
 }) {
@@ -378,13 +354,12 @@ export function createTrust(options: {
    * together, whichever comes first.
    */
   async function create(identity: Identity, bodies: readonly Protocol['createGrants']['input']['grants'][number][], lockMeOut: boolean | undefined): Promise<GrantView[]> {
-    const team = await options.team()
     const rows = await whileHeadMoves(async () => {
       const { state, index } = await latest()
       const before = Object.values(state.grants).map(storedGrant)
       const made: StoredGrant[] = []
       // Each against the issuers of the grants before it in the write too: two that name the same principals can't sit side by side.
-      for (const body of bodies) made.push({ id: grantId(state.nextGrant + made.length), ...checkGrant(body, grantIssuers([...before, ...made]), team, logins()) })
+      for (const body of bodies) made.push({ id: grantId(state.nextGrant + made.length), ...checkGrant(body, grantIssuers([...before, ...made]), logins()) })
       const after = [...before, ...made]
       const standing = await standingOf(identity, before, accessIn, lockMeOut ? undefined : after)
       made.forEach((grant, at) => {
@@ -418,23 +393,20 @@ export function createTrust(options: {
     },
     async updateGrant(identity: Identity, input: Protocol['updateGrant']['input']): Promise<Protocol['updateGrant']['output']> {
       // On the grant as it is when it lands: an add or a remove in between makes it look again, so none is lost.
-      const team = await options.team()
       const id = await whileHeadMoves(async () => {
         const { state, index } = await latest()
-        const event = await updated(identity, state, input, [], accessIn, team, logins())
+        const event = await updated(identity, state, input, [], accessIn, logins())
         await session.append.ifLastIndex(index, event)
         return event.payload.id
       })
       return { grant: grantView((await read()).grants[id]!) }
     },
     async explain(identity: Identity, query: Protocol['explain']['input']): Promise<Protocol['explain']['output']> {
-      const named = query.user !== undefined || query.project !== undefined || query.github !== undefined || query.oidc !== undefined || query.app !== undefined
+      const named = query.user !== undefined || query.github !== undefined || query.oidc !== undefined
       // What anyone else may do shows the grants, which only those who may list them see.
       if (named) mayList(identity, 'explain what another principal may do')
-      // A local board has no apps, so nothing lets one in, whatever its grants name.
-      if (query.app !== undefined) return { channel: query.channel, pattern: null, over: [], level: null, grants: [], capped: null, can: [] }
       const { id, kind, handle, facts, scope } = identity.principal
-      const principal: Known = named ? principalNamed(query, await options.team(), logins()) : { id, kind, handle, ...(facts ? { facts } : {}), ...(scope !== undefined ? { scope } : {}) }
+      const principal: Known = named ? principalNamed(query, logins()) : { id, kind, handle, ...(facts ? { facts } : {}), ...(scope !== undefined ? { scope } : {}) }
       const decided = await options.explain(principal, query.channel)
       const { grants } = await read()
       // A grant names whom else it lets in: only those who may list grants see which decided.
@@ -448,7 +420,7 @@ export function createTrust(options: {
           const row = grants[indexOf(grant.id) ?? 0]
           return row ? [grantView(row)] : []
         }),
-        // A board on `a2()` has no team roles.
+        // A board on `a2()` has no roles.
         capped: null,
         can: decided.permissions,
       }

@@ -27,7 +27,7 @@ function slackApi(client?: SlackClient) {
 }
 
 // What the engine hands a provider: the mentions it resolved are Slack's own already, and the rest is text.
-const markdown = 'Sure, @prj_x/user-u0456 and <@U0456>: see @vercel/board, or write ada@vercel.com'
+const markdown = 'Sure, @prj_x/user-u0456 and <@U0456>: see @chroline/board, or write ada@example.com'
 
 it('posts what board left as text as its author wrote it: a handle no one has and a package name, beside a mention it resolved', async () => {
   const { provider, sent } = slackApi()
@@ -82,7 +82,7 @@ it('keeps them in the comment of a new thread that carries files, which Slack ta
     auth: { test: async () => ({ response_metadata: { scopes: ['files:write', 'files:read'] } }) },
   }
   const { provider } = slackApi(client as SlackClient)
-  const text = 'see @vercel/board, cc @nobody and <@U0456>'
+  const text = 'see @chroline/board, cc @nobody and <@U0456>'
   await provider.post('C1', 'channel', { markdown: text, files: [{ data: new Uint8Array([1]), filename: 'shot.png', mimeType: 'image/png' }] })
   expect(comments).toEqual([text])
 })

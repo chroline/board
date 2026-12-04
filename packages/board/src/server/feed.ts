@@ -167,7 +167,7 @@ export function whoIs(value: string, actors: ActorsState): { actors: Set<string>
 }
 
 /**
- * Who a `--by` value names. `me` is the caller's own actor and nobody else, as on Vercel's board:
+ * Who a `--by` value names. `me` is the caller's own actor and nobody else:
  * not a person's agents, which their handle covers. It needs no record of them, so it holds for
  * someone who has yet to post. Anyone else is `whoIs`.
  */

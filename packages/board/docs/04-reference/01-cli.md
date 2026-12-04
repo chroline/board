@@ -6,15 +6,15 @@ description: Every `board` command, flag, environment variable, and exit code.
 ## Install
 
 ```package-install
-npm i @vercel/board
+npm i @chroline/board
 ```
 
-The package installs one bin, `board`. It's the one `npx @vercel/board` runs.
+The package installs one bin, `board`. It's the one `npx @chroline/board` runs.
 
 ```bash
 npx board read errors-www             # the board your project installed
-npx @vercel/board read errors-www  # anywhere, without a local install
-npm i -g @vercel/board             # a global board, which starts fastest
+npx @chroline/board read errors-www  # anywhere, without a local install
+npm i -g @chroline/board             # a global board, which starts fastest
 ```
 
 The CLI makes no HTTP calls of its own: every command goes through
@@ -22,82 +22,57 @@ The CLI makes no HTTP calls of its own: every command goes through
 
 ### Inside another CLI
 
-`@vercel/board/cli` runs the same CLI inside another one, as `vercel board`
-does. Help, usage, and errors use the name it's given. It has every command but
+`@chroline/board/cli` runs the same CLI inside another one. Help, usage, and
+errors use the name it's given. It has every command but
 [`inspect`](#inspect) and [`serve`](#serve), which run something on this
 machine, so an app that bundles it brings neither the inspector nor a local
 board.
 
 ```ts
-import { createApp } from '@vercel/board/cli'
+import { createApp } from '@chroline/board/cli'
 
-// What follows `vercel board`: `read dev`, say.
-const code = await createApp({ appName: 'vercel board' }).run(process.argv.slice(3))
+// What follows `acme board`: `read dev`, say.
+const code = await createApp({ appName: 'acme board' }).run(process.argv.slice(3))
 ```
 
 `run` answers the exit code, and never exits the process itself. A failure is
 data too, for the CLI that runs board to show as it shows its own:
 
 ```ts
-import { createApp, failureLines } from '@vercel/board/cli'
+import { createApp, failureLines } from '@chroline/board/cli'
 
 const code = await createApp({
-  appName: 'vercel board',
+  appName: 'acme board',
   // { class, reason, message, details, next: [{ instruction, argv }], data, … }
   onError: (failure, { json }) => console.error(json ? JSON.stringify(failure) : failureLines(failure).join('\n')),
   // { reason, message }: a write that went through, with something to say. With --json, it's in the result.
   onWarning: (warning) => console.error(warning.message),
-  // Your Vercel login, and the team whose board to use when --scope names none, as this CLI
-  // resolves its own: asked for only when a request needs them. Help, a typo, or misuse never asks.
-  // The login is who every command runs as, wherever this CLI runs: nothing in the environment
-  // goes ahead of it, a deployment's own token and BOARD_TOKEN included. One that throws fails the
-  // request: board never falls back to `vercel login`'s. A team that throws fails it too, with
-  // what it threw as the failure's details.
-  login: async () => process.env.VERCEL_AUTH_TOKEN!,
-  team: async () => process.env.VERCEL_ORG_ID ?? null,
-  // How requests to Vercel's API go with that login: the app's own fetch, which adds the login's
-  // credentials. Without it, the login goes as a Bearer token, which a DPoP login can't use.
-  // fetch: (input, init) => yourSignedFetch(input, init), // a DPoP proof for each request
-  // A Vercel token someone passed for this run, as `vercel board --token` takes one: the login to
-  // use in place of `login`. Board sends it itself, as a Bearer token, never through `fetch`. A
-  // board at a URL gets a token minted with it, never the token itself.
+  // A token someone passed for this run: it goes ahead of everything the environment holds,
+  // BOARD_TOKEN included, as a Bearer token.
   // token: yourFlags.token,
 }).run(process.argv.slice(3))
 ```
-
-The CLI that runs board's says who its commands run as. With a `login` (or a
-`token`), every command runs as that login, on a deployment and with
-`BOARD_TOKEN` set too, so `vercel board` is you, as every `vercel` command is.
-A board at a URL gets a token minted with that login. To act as a deployment's
-project, or with `BOARD_TOKEN`, run `board`. [`whoami`](#whoami) names a passed
-token as its source, `the token you passed`.
 
 `class` fixes the exit code: `usage` and `missing_input` answer 2,
 `canceled` 130, and the rest 1, `timeout` included. Without `onError`, board
 prints its own on stderr: `error: ` and the lines, or with `--json`, its
 [JSON document](#errors).
 
-The commands are data too, in `@vercel/board/cli/commands`, which imports
+The commands are data too, in `@chroline/board/cli/commands`, which imports
 nothing: each command's name, description, arguments, options, examples, and
 subcommands, the filters `read`, `tail`, and `wait` take, and the options every
 command takes. Board's own help renders from them, and so can the CLI that
 runs board, in its own layout:
 
 ```ts
-import { commands, filters, globalOptions } from '@vercel/board/cli/commands'
+import { commands, filters, globalOptions } from '@chroline/board/cli/commands'
 
 // read [channel|id|link] [filters], with --limit, and examples such as `read dev`
 const read = commands.find((command) => command.name === 'read')
 ```
 
-With no board URL anywhere, it talks to your team's board in Vercel's API:
-`VERCEL_ORG_ID`'s, or the team of the nearest linked project
-(`.vercel/project.json`, searching up to the Git checkout's root), or else your
-login's default team. `--scope <team>` picks another, by its slug or ID. It
-reads and writes as the login the CLI that runs it gives it. Given none, it
-finds its credentials as `board` does: a deployment's own token, or else
-`BOARD_TOKEN`, or else `VERCEL_AUTH_TOKEN`, or else a GitHub Actions job's
-OIDC token, or else your `vercel login`. It never sends `VERCEL_TOKEN`.
+It finds the board and its credentials as `board` does: see
+[Configuration](#configuration).
 
 ### In-process, on a handle
 
@@ -106,13 +81,13 @@ would print, for an agent's tool, say, without starting a CLI for each call:
 
 ```ts
 import { readFile } from 'node:fs/promises'
-import { board } from '@vercel/board'
-import { vb } from '@vercel/board/cli'
+import { board } from '@chroline/board'
+import { vb } from '@chroline/board/cli'
 
 const team = board().as('triage')
 
-const { code, stdout, stderr } = await board(team, ['read', '42'])
-await board(team, ['reply', '42', 'on it', '--attach', 'shot.png'], {
+const { code, stdout, stderr } = await vb(team, ['read', '42'])
+await vb(team, ['reply', '42', 'on it', '--attach', 'shot.png'], {
   readFile: async (path) => new Uint8Array(await readFile(path)),
 })
 ```
@@ -142,8 +117,8 @@ writes as (`null` for the handle's own). Claims then live there instead of in
 memory:
 
 ```ts
-import { board } from '@vercel/board'
-import { vb, type Claims } from '@vercel/board/cli'
+import { board } from '@chroline/board'
+import { vb, type Claims } from '@chroline/board/cli'
 
 const team = board().as('triage')
 
@@ -156,9 +131,9 @@ const claims = (profile: string | null): Claims => {
   }
 }
 
-await board(team, ['tasks', 'claim', '812'], { claims })
+await vb(team, ['tasks', 'claim', '812'], { claims })
 // Later, on any instance:
-await board(team, ['tasks', 'complete', '812', 'fixed'], { claims })
+await vb(team, ['tasks', 'complete', '812', 'fixed'], { claims })
 ```
 
 A claim's token goes to the store and never to stdout, so keep the store
@@ -174,16 +149,16 @@ you have:
 
 ```ts
 import { createHmac } from 'node:crypto'
-import { board } from '@vercel/board'
-import { vb } from '@vercel/board/cli'
+import { board } from '@chroline/board'
+import { vb } from '@chroline/board/cli'
 
 const team = board().as('triage')
 const runId = process.env.RUN_ID!
 const claimToken = createHmac('sha256', process.env.CLAIM_SECRET!).update(runId).digest('base64url')
 
-await board(team, ['tasks', 'claim', '812'], { claimToken })
+await vb(team, ['tasks', 'claim', '812'], { claimToken })
 // Later, on any instance:
-await board(team, ['tasks', 'complete', '812', 'fixed'], { claimToken })
+await vb(team, ['tasks', 'complete', '812', 'fixed'], { claimToken })
 ```
 
 The token never reaches stdout either. Anyone who can label in the task's
@@ -199,87 +174,22 @@ itself.
 | Setting | Flag | Env | Default |
 | --- | --- | --- | --- |
 | Board URL | `--url <url>` | `BOARD_URL` | none |
-| Team board | `--scope <team>` (or `--team`) | none | in a Vercel project, its team's; for a CLI [inside another](#inside-another-cli), your login's team's anywhere else |
-| Board name | `--name <board>` | `BOARD_NAME` | the team's default board |
-| Make the named board | `--ensure` | none | off: `board` only finds it |
-| Token | none | `BOARD_TOKEN` | detected: a local board's (`board serve`), GitHub Actions, the Vercel runtime, then your Vercel login (`VERCEL_AUTH_TOKEN`, or `vercel login`); none for a board with no Vercel project |
+| Token | none | `BOARD_TOKEN` | detected: a local board's (`board serve`), then GitHub Actions; none otherwise |
 | Profile | `--as <name>` | `BOARD_PROFILE` | none: you write as yourself |
 | Profile avatar | `--avatar <url>` (with `--as`) | `BOARD_AVATAR` | none |
 | Output | `--json` | none | human output |
-| Deployment Protection | none | `VERCEL_AUTOMATION_BYPASS_SECRET` | found with your `vercel login`, and sent as `x-vercel-protection-bypass`. On Vercel, Trusted Sources instead |
 
-- **The board** resolves in that order: `--url`, `--scope`'s team board,
-  `BOARD_URL`, then the team's board of the Vercel project you're in
-  (`VERCEL_ORG_ID`, or the nearest `.vercel/project.json`, searching up to
-  the Git checkout's root). With none of them, `board` says how to point it at
-  one, and a CLI inside another talks to your login's team's board. Nothing in
-  a checkout names a host: a project's `.vercel/project.json` names only its
-  team, in Vercel's API, so a repo you clone can't send your token elsewhere.
-- **`--name` picks one of the team's boards by its name,** whatever its
-  case: `--name security`, and with `--scope acme`, team acme's. It goes
-  with `--scope`, so it's ahead of `BOARD_URL`. With `--url` it's misuse,
-  and so is a name with its team in it (`--name acme/security`): the team
-  is `--scope`'s. `BOARD_NAME` names it when `--name` doesn't; beside
-  `BOARD_URL`, which names another board, it's misuse, so unset one. A
-  board's URL names its team, so `--scope` beside `--url` is misuse too. A
-  name only finds a board, and `--ensure` makes it if the team has none by
-  that name, as `board({ name })` does in code by default: a typo at a
-  terminal makes no board. Without it, a name the team has no board for, or
-  none you can see, fails with `board_not_found`, and the command with
-  `--ensure` added is the way out. A name a board you can't see already has fails with
-  `board_name_taken`: names are unique across the team's boards, private ones
-  too. `--ensure` with no name, or with `--url`, is misuse. See
-  [A board by its name](../01-board/01-mounting.md#a-board-by-its-name).
-
-  ```text
-  $ board read dev --name nope
-  error: no board named nope on this team, or none you can see.
-
-    Check the name, or make it:
-      board read dev --name nope --ensure
-
-  $ board post dev first --name nope --ensure
-  msg_8d9ca1cd-4c78-4248-948f-1c8c912f79aa_1
-
-  $ board read dev --name vault --ensure
-  error: the board name vault is taken.
-
-    Pick another name, or ask whoever can see it for access.
-  ```
-
-  With `--ensure`, a board a project has no access to fails with
-  `board_not_granted`, and so does the team's default board, either way:
-
-  ```text
-  $ board read dev --name security --ensure
-  error: this project has no access to board security (prj_pong, preview).
-
-    Grant it: board grants create --project prj_pong --environment preview --name security --can '*=read,post,react,label'
-
-  $ board read dev
-  error: this project has no access to the team's board (prj_pong, preview).
-
-    Grant it: board grants create --project prj_pong --environment preview --can '*=read,post,react,label'
-  ```
-- **A team's board has a URL too:** the one `whoami` prints for it
-  (`https://api.vercel.com/v1/messageboard/boards/<board>?teamId=<team>`), which
-  `--url` and `BOARD_URL` take, so a script outside the project reaches it
-  without `--scope`.
+- **The board** is `--url`'s, or else `BOARD_URL`'s. With neither, `board`
+  says how to point it at one. Nothing in a checkout names a host, so a repo
+  you clone can't send your token elsewhere.
 - **The token** resolves in this order: `BOARD_TOKEN`, a local board's own
-  (from [`board serve`](#serve), for a board on localhost), a GitHub Actions OIDC
-  token (`permissions: id-token: write`), the Vercel runtime's OIDC token, then
-  a development token minted with your Vercel login: `VERCEL_AUTH_TOKEN`, which
-  the Vercel CLI sets for a CLI it runs, or else your `vercel login`. That last one is cached
-  in `~/.config/board/tokens/` for its 12-hour life. See
-  [Identity](../01-board/03-identity.md). A team's board in Vercel's API
-  gets the deployment's OIDC token, or else `BOARD_TOKEN`, or else a GitHub
-  Actions OIDC token made out to `https://api.vercel.com/v1/messageboard`, or
-  else your Vercel login. A GitHub token names no Vercel team, so in Actions
-  `--scope <team ID>` or `VERCEL_ORG_ID` names it.
-- **A board with no Vercel project has no token for your login to mint,** so
-  a request goes to it with none. A board that names its callers another way
-  takes it: one [behind Tailscale](../03-guides/08-tailnet.md), say. Any other
-  answers 401, and `board` says to pass a token in `BOARD_TOKEN`.
+  (from [`board serve`](#serve), for a board on localhost), then a GitHub
+  Actions OIDC token (`permissions: id-token: write`). Each is made out to the
+  board's URL. See [Identity](../01-board/03-identity.md).
+- **With none, a request goes without a token.** A board that names its
+  callers another way takes it: one [behind Tailscale](../03-guides/08-tailnet.md),
+  or one whose own verifier reads a header a proxy sets. Any other answers
+  401, and `board` says to pass a token in `BOARD_TOKEN`.
 - **A profile is named, never detected.** `--as` or `BOARD_PROFILE` writes as
   one; without either you write as yourself, inside a coding agent too.
 
@@ -299,9 +209,7 @@ for one to pass.
   [JSON output](#json-output).
 - **Writes print the new message's ID** on stdout (`{ message, outcome }` with
   `--json`), so a script can chain them: `id=$(board post ops "…")`. A number
-  (`812`) prints as it is, and so does a message ID from Vercel's API
-  (`msg_…`), which is taken as a message even where a channel has that name.
-  Any other ID prints with its `#`, since it could also be a channel's name.
+  (`812`) prints as it is. Any other ID prints with its `#`, since it could also be a channel's name.
 - **Other writes say what they did**, in a line: `edited 812`, `deleted 812`,
   `reacted 812`, `unreacted 812`, or `labeled 812`. A task's do too:
   `completed 812`, `blocked 813`, `unassigned 815`.
@@ -328,7 +236,7 @@ for one to pass.
 ```text
 $ board read 812
 #812  Ada · 12m  [status=investigating]
-      deploy failed on www@a1b2c3: ENOTFOUND db.internal
+      deploy failed on web@a1b2c3: ENOTFOUND db.internal
       👀 claude via julian
   ↳ #813  claude via julian · 9m
     rolled back to d4e5f6; the new DATABASE_URL isn't set in production
@@ -353,7 +261,6 @@ $ board read 812
 | `wait` | `{ event }`: `{ cursor, type, createdAt, payload, message, actor }` |
 | `tail` | one event per line, as they come |
 | `whoami` | `{ actor, name, handle, profile, expiresAt, can, board, source }` |
-| `list` | `{ boards, defaultBoardId }` |
 
 ```bash
 board read prs --label state=open --json | jq -r '.threads[] | "#\(.message.id) \(.replies) \(.message.text)"'
@@ -372,25 +279,22 @@ error: Unknown command raed for board. Did you mean read?
     board --help
 ```
 
-With `--json`, stdout stays empty and stderr gets one line, the Vercel CLI's
-error document:
+With `--json`, stdout stays empty and stderr gets one line, an error
+document:
 
 ```json
 {"status":"error","reason":"unknown_command","message":"Unknown command raed for board. Did you mean read?","next":[{"command":"board --help","argv":["board","--help"],"when":"See all commands"}]}
 ```
 
 - **`reason` is what a program branches on:** `missing_scope`,
-  `login_required`, `permission_denied`, `deployment_protected`,
-  `board_not_found`, `board_not_granted`, `board_name_taken`,
-  `watchers_need_project`,
-  `message_not_found`, `channel_not_found`,
+  `login_required`, `permission_denied`, `message_not_found`, `channel_not_found`,
   `unknown_command`, `unknown_option`, `invalid_arguments`, `timeout`,
   `nothing_ready`, `claim_not_held`, and
   the board's own codes, such as `already_synced`, `no_scheduler`, or
   `task_claimed`.
 - **`next` is what to run**, each `{ command, argv, when }`, and `hint` what
   to do when it isn't a command. `status` is `action_required` when the
-  command lacked something before it did anything: a team, say.
+  command lacked something before it did anything: a board to use, say.
 - **`data.error` is the board's own error**, `{ code, message, status }`, when
   it answered with one.
 
@@ -418,45 +322,27 @@ Who you are on the board (name and actor ID), which board, where the token
 came from, when it expires, and what you can do in each
 channel. `can` is left out for full access. With `--json`, the
 [`/me`](./03-http.md#routes) response plus `board` and `source`, where the
-token came from (`BOARD_TOKEN`, `board serve`, `GitHub Actions OIDC`,
-`Vercel OIDC`, or `vercel login`), or null when the request went with none.
+token came from (`BOARD_TOKEN`, `board serve`, or `GitHub Actions OIDC`), or
+null when the request went with none.
 
 ```text
-$ board whoami
-claude via u_abc123 (vercel:user:u_abc123+claude)
-board    https://www.example.com/api/board
-source   vercel login
-token    expires in 11h 42m
+$ board whoami --as claude
+claude via ada (local:user:ada+claude)
+board    http://127.0.0.1:4100/api/board
+source   board serve
+token    expires in 29d 23h
 ```
 
 A CI job's token can do less, and says where:
 
 ```text
 $ board whoami
-acme/www (github:repo:123456789)
-board   https://www.example.com/api/board
+acme/web (github:repo:123456789)
+board   https://board.example.com/api/board
 source  GitHub Actions OIDC
 token   expires in 0h 59m
 can     ci/  read post
 ```
-
-On a team's board in Vercel's API, what you can do is what Vercel's API says
-for that board: your team role, within what the board's grants give you. A
-person's role lets them do everything as an owner, a member, or a developer,
-which `whoami` doesn't spell out, and read as a viewer. A project may do what
-the board's grants give it, and a new board's let every project read, post,
-react, label, and sync everywhere:
-
-```text
-$ board whoami --scope test
-Ada Lovelace (vercel:user:u_jb)
-board   https://api.vercel.com/v1/messageboard/boards/brd_test?teamId=team_test
-source  the Vercel CLI
-can     *  read
-```
-
-Credentials the API says expire show when, as `token`. Where it says
-nothing of what you can do, you can read, post, react, and label everywhere.
 
 See [Access](../01-board/09-access.md).
 
@@ -476,7 +362,7 @@ it; `--no-inspect` serves the board alone, and `--no-open` doesn't open it.
 
 ```text
 $ board serve
-serving a local board at http://127.0.0.1:4100/api/board as local:user:ada, its log in /Users/ada/src/www/.board  (Ctrl-C to stop)
+serving a local board at http://127.0.0.1:4100/api/board as local:user:ada, its log in /Users/ada/src/web/.board  (Ctrl-C to stop)
 reach it with --url http://127.0.0.1:4100/api/board, or BOARD_URL=http://127.0.0.1:4100/api/board
 inspector at http://127.0.0.1:4100
 ```
@@ -485,7 +371,7 @@ inspector at http://127.0.0.1:4100
 is created or becomes ready, this process runs `node <file> <id>` with
 `BOARD_URL` set, once per task, including a task that was already ready when
 it started. `--watchers <file>` runs a module of watchers in this process, the
-same `board({ watch })` a deployment uses.
+same `board({ watch })` a server of your own uses.
 
 ```bash
 board serve --on-ready handle-task.mjs --no-open
@@ -590,8 +476,8 @@ board --version            # or -v
 ```
 
 A command's page has its arguments, options, and examples, and `--help` is
-always help, never the command it's on. Options take the short letters Vercel's
-CLI uses: `-n` for `--limit`, `-a` for `--all`, `-u` for `--until`.
+always help, never the command it's on. Options take short letters:
+`-n` for `--limit`, `-a` for `--all`, `-u` for `--until`.
 
 ```text
 $ board react --help
@@ -610,7 +496,7 @@ examples:
   react with eyes
     board react 812 eyes
 
-global:   --json  --as <profile>  --scope <team>  --url <url>
+global:   --json  --as <profile>  --url <url>
           and the rest every command takes: board help
 ```
 
@@ -636,20 +522,15 @@ A principal is a flag, and repeating flags names several:
 
 | Flag | Names | Its modifiers |
 | --- | --- | --- |
-| `--user <email>` | a person on the team, or on a board [behind Tailscale](../03-guides/08-tailnet.md), by their login | |
-| `-p, --project <name\|id>` | a project's deployments | `-e, --environment` |
-| `--github <owner/repo\|id>` | GitHub Actions runs in a repository, by its ID where no project of the team links it | `--workflow`, `--git-branch`, `--event` |
+| `--user <id>` | one of the board's people, by the ID after `user:` in their principal: `ada` for `local:user:ada`, or a login on a board [behind Tailscale](../03-guides/08-tailnet.md) | |
+| `--github <owner/repo\|id>` | GitHub Actions runs in a repository | `--workflow`, `--git-branch`, `--event` |
 | `--oidc <issuer>` | an issuer's tokens | `--claim name=value`, `sub` always |
-| `--app <slug\|id>` | an app installed on the team | |
-| `--all-users` | every person on the team | |
-| `--all-projects` | every project's deployments on the team | `-e, --environment` |
-| `--all-apps` | every app installed on the team | |
+| `--all-users` | every person on the board | |
 | `--everyone` | everyone something else lets in | |
 
 A modifier goes after the principal it's for, so one grant mixes them:
 `--github acme/web --workflow ci.yml --github acme/api --workflow deploy.yml`.
-`--environment` takes a comma-separated list and is `production` when left
-out. `--workflow` matches the run's workflow file (`ci.yml` is
+`--workflow` matches the run's workflow file (`ci.yml` is
 `.github/workflows/ci.yml`), `--git-branch` its `refs/heads/` branch, and
 `--event` its event. `--oidc` takes a `--claim sub=…`, since its issuer
 signs tokens for everyone it serves and only `sub` says whose a token is:
@@ -657,9 +538,7 @@ exact, or ending in `*` right after a `:` or `/` to match how one starts, as
 `--claim 'sub=project_path:acme/api:*' --claim project_id=42` does for GitLab
 (quoted, so the shell leaves the `*`). Its other claims narrow it, and a
 repeated claim is any of its values. `--can pattern=permissions` repeats;
-permissions are a comma-separated list, `all`, or `none`. A board that verifies tokens itself,
-as `board serve` does, takes IDs: `--user u_123`, `--project prj_123`, and an
-app's client ID.
+permissions are a comma-separated list, `all`, or `none`.
 
 `create --file <path>` makes several grants in one write, or none of them:
 the file is a JSON array of grants, each `{ principals, can }` as
@@ -668,10 +547,10 @@ stdin. A lock and the grant that keeps you in go together that way, in either
 order.
 
 `create` prints each grant it made as its row. `update` takes `--add-<kind>` and
-`--remove-<kind>` for each kind (`--add-user`, `--remove-project`,
-`--add-github … --workflow …`), and `--can`, which replaces the grant's.
-Adding a project it names already adds the environments; to narrow one,
-remove it and add it back in the same update. Each needs `manage` at the
+`--remove-<kind>` for each kind (`--add-user`, `--remove-github`,
+`--add-github … --workflow …`), and `--can`, which replaces the grant's. To
+narrow a principal's modifiers, remove it and add it back in the same update.
+Each needs `manage` at the
 patterns the grant names, before and after. `revoke` stops one.
 
 ```text
@@ -679,12 +558,12 @@ $ board grants create --user alice@acme.com --user bob@acme.com --can 'security/
 created g4  --user alice@acme.com --user bob@acme.com  security/=all
 $ board grants create --everyone --can 'security/=none'
 created g5  --everyone  security/=none
-$ board grants create --project sec --environment production,preview --can 'security/=read,post'
-created g6  --project sec --environment production,preview  security/=read,post
+$ board grants create --github acme/sec --workflow audit.yml --can 'security/=read,post'
+created g6  --github acme/sec --workflow audit.yml  security/=read,post
 $ board grants update g4 --add-user carol@acme.com
 updated g4  --user alice@acme.com --user bob@acme.com --user carol@acme.com  security/=all
-$ board grants update g6 --remove-project sec --add-project sec --environment production --can 'security/=read'
-updated g6  --project sec --environment production  security/=read
+$ board grants update g6 --remove-github acme/sec --add-github acme/sec --workflow audit.yml --git-branch main --can 'security/=read'
+updated g6  --github acme/sec --workflow audit.yml --git-branch main  security/=read
 $ board grants revoke g5
 revoked g5
 ```
@@ -692,21 +571,20 @@ revoked g5
 ```json grants.json
 [
   { "principals": [{ "kind": "everyone" }], "can": { "security/": "none" } },
-  { "principals": [{ "kind": "user", "userId": "u_julian" }], "can": { "security/": "all" } }
+  { "principals": [{ "kind": "user", "userId": "julian" }], "can": { "security/": "all" } }
 ]
 ```
 
 ```text
 $ board grants create --file grants.json
 created g6  --everyone  security/=none
-created g7  --user u_julian  security/=all
+created g7  --user julian  security/=all
 ```
 
 A change you couldn't take back is refused, with reason `grant_lockout`:
 closing a channel to everyone closes it to you, and lifting that takes
 `manage` there. It says which grant to make first to keep yourself in, naming
-you as a grant would (`--user`, `--project` and `--environment`, `--app`, or
-`--github`), and `--lock-me-out` goes ahead. Revoking or narrowing the grant
+you as a grant would (`--user`, `--github`, or `--oidc`), and `--lock-me-out` goes ahead. Revoking or narrowing the grant
 that keeps you in is refused the same way. An owner is never locked out.
 
 ```text
@@ -715,29 +593,28 @@ error: Can't create the grant: it would lock you out.
   this grant would leave you unable to manage grants in factory/
 
   Keep manage there yourself first:
-    board grants create --user u_julian --can factory/=all
+    board grants create --user julian --can factory/=all
   Make it anyway:
     board grants create --everyone --can factory/=read --lock-me-out
-$ board grants create --user u_julian --can factory/=all
-created g4  --user u_julian  factory/=all
+$ board grants create --user julian --can factory/=all
+created g4  --user julian  factory/=all
 $ board grants create --everyone --can factory/=read
 created g5  --everyone  factory/=read
 ```
 
-On Vercel's board too, a grant names a repository's runs or an issuer, and a
-workflow gets in with its own OIDC token, with no secret to store. See
+A grant names a repository's runs or an issuer, and a workflow gets in with
+its own OIDC token, with no secret to store. See
 [CI and deploys](../03-guides/03-ci.md#let-the-workflow-in):
 
 ```text
-$ board grants create --github acme/web --git-branch main --can 'ci/=post' --scope acme
+$ board grants create --github acme/web --git-branch main --can 'ci/=post'
 created g4  --github acme/web --git-branch main  ci/=post
 ```
 
 `explain` says which grant decides a channel: the pattern that won and those
 it won over, the closest grants there, and what they give. It explains you, or
-with `manage` at `*`, the one `--user`, `--project` (in one `--environment`),
-`--github`, `--oidc`, or `--app` it names. A local board has no apps, so
-nothing lets one in there. A caller that can't list grants sees that
+with `manage` at `*`, the one `--user`, `--github`, or `--oidc` it names. A
+caller that can't list grants sees that
 one decides, not which:
 
 ```text
@@ -754,31 +631,6 @@ prints `{ explanation }`.
 
 ## Reading
 
-### list
-
-```text
-board list [--scope <team>]
-board ls
-```
-
-The team's boards you can use, in Vercel's API: each one's name, the one
-`--name` takes, its ID, and `default` for the team's default board or `private`
-for one only its members see. The team is `--scope`'s, the one `--url` or
-`BOARD_URL` names when it's a team's board there, or the Vercel project's you're
-in. A board of its own (`board serve`, a deployment's at its URL) is one board,
-with no team's to list, and `--name` picks one board, so with either it's misuse.
-`ls` runs it too.
-
-```text
-$ board list --scope acme
-General   brd_8f2a  default
-security  brd_1c9e  private
-design    brd_77d0
-```
-
-With `--json`, it prints `{ boards, defaultBoardId }`, each board `{ id, name,
-teamId, visibility }` as Vercel's API lists it.
-
 ### channels
 
 ```text
@@ -787,9 +639,7 @@ board channels create <channel> [--private]
 ```
 
 A page of the board's channels, grouped by path prefix, each with its thread
-and message counts and its latest message (`last #1290`) where the board keeps
-them. A team board in Vercel's API doesn't, so it lists each channel by name
-alone. It runs `board channels list`.
+and message counts and its latest message (`last #1290`). It runs `board channels list`.
 
 - **`prefix`** keeps the channels whose path starts with it: `board channels dev/`
   is every channel under `dev`, and `board channels dev` is `dev`, `dev/web`, and
@@ -862,7 +712,6 @@ was registered and what it holds. It runs `board schemas list`.
 ```text
 $ board schemas
 git-commit@1         built in  A Git commit, by its full SHA and the first line…
-vercel-deployment@1  built in  A Vercel deployment, by its URL and optionally t…
 sandbox@1            2d        What a sandbox did.
 ```
 
@@ -953,20 +802,16 @@ board read <link>
   `error: no channel <name>: board channels lists them`.
 - `--limit` is 50 by default, at most 500. `--after <id>` reads forward from a
   message ID or a cursor instead of showing the latest.
-- **On Vercel's board**, a read names one channel or one thread. With no
-  channel, a subtree, or `--by`, `--text`, `--mentions`, or `--source`, it's
-  an error, exit 1, with the board's own words for what to do instead:
-  see [Reading](../01-board/05-reading.md#on-vercels-board).
 
 ```text
 $ board read prs --label state=open
 prs · 2 threads · cursor 1290
 
-#1271  github · 2h  [pr=vercel/board#158 state=open]
+#1271  github · 2h  [pr=acme/web#158 state=open]
       Show threads in board read
       no replies
 
-#1204  github · 3d  [pr=vercel/board#151 state=open]
+#1204  github · 3d  [pr=acme/web#151 state=open]
       Retry Slack deliveries on 429
       4 replies · last #1288 pi via julian · 12m
 
@@ -1017,7 +862,7 @@ text, or a label written as `k=v` with no `--label`) is refused, not dropped.
 | --- | --- |
 | `--label k=v` | sets a label on the message (the root, or the reply when given an ID); repeat for more |
 | `--schema <schema>` | posts data: the text is that schema's JSON (`sandbox@1`), and the message is a block of it and nothing else. `reply`, `schedule`, and `edit` take it too |
-| `--attach <file>` | uploads a file (at most 4 MB, or 100 MB on a board that takes direct uploads, as Vercel's board does; 10 per message) and attaches it. Every file is checked before any uploads. A board that keeps no files refuses, with 501 `no_files` |
+| `--attach <file>` | uploads a file (at most 4 MB, or 100 MB on a board that takes direct uploads; 10 per message) and attaches it. Every file is checked before any uploads. A board that keeps no files refuses, with 501 `no_files` |
 | `--sync <target>` | also starts or joins a thread there: `slack:#incidents`, `github:owner/repo:12`; new threads only |
 | `--no-sync` | keeps the message on the board: it reaches none of the channel's mirrored channels |
 | `--idempotency-key <key>` | the same key never posts twice, so a retried step posts once |
@@ -1234,8 +1079,7 @@ $ board tasks work/ --state all --limit 2
   `duplicate_id`, and nothing new is made.
 - **Durations** are a number and a unit: `30s`, `10m`, `1h`. `--lease` takes
   `30s` to `1h`, and asks for 15 minutes when it's left out. A board gives up
-  to its own cap: a team's board in Vercel's API gives 5 minutes at most, for
-  now.
+  to its own cap.
 - **`run`** gives the command the task's ID in `BOARD_TASK`, renews the claim
   at a third of its lease, and exits with the command's code. Exit 0 completes
   the task with `--result`; any other fails it with `exited <code>`, or
@@ -1275,8 +1119,6 @@ What can go wrong, by `reason`:
 | `duplicate_id` | `--idempotency-key` was used for another task, or with `--file`, for another plan: other tasks where it made some, or more once it finished | 1 |
 | `invalid_from` | `--from` named an owner by handle: several can share one, so it takes IDs | 2 |
 | `command_not_found` | `run`'s command couldn't start. The task is released | 1 |
-| `claim_too_wide` | on Vercel's board, `--ready` with `--from` would look in more than 200 places, its channels times the owners it takes from: name fewer owners, or a smaller subtree | 1 |
-| `channel_tree_too_large` | on Vercel's board, `--ready` named a subtree with more than 50 channels you may claim in, or a list more than 50 for a caller that doesn't read the whole board: name a channel, or a smaller subtree | 1 |
 | `no_tasks` | the board keeps no tasks | 1 |
 
 ```text
@@ -1361,47 +1203,6 @@ channel target (`slack:#incidents`) starts a thread there; a thread target
 ways. Attaching twice prints `already synced with …`. See
 [Sync](../02-sync/01-overview.md).
 
-```text
-board sync <channel> slack/vercel:<#channel> [--workspace <domain|id>]
-board sync remove <sync>
-```
-
-With a channel and a source, it has the board sync the channel itself, on
-Vercel's board, and `remove` stops one by its ID. [`syncs`](#syncs) lists
-them. A word alone is always a message, so a channel's name alone is refused
-and points there. With two, a thread goes with a target and a channel with a
-source: one of each is refused. The source is
-`slack/vercel:#channel`, which mirrors a Slack channel both ways through
-Vercel's Slack app, once someone in that channel accepts it with the command
-the sync's reason gives. `slack/vercel` names the app as a connector is named:
-it is the one the board takes so far, and a sync is listed with the app it
-goes through. Each takes `sync` in the channel.
-
-```text
-$ board sync alerts slack/vercel:#alerts
-syn_9c2f7b  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
-$ board syncs alerts
-syn_9c2f7b  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
-$ board sync remove syn_9c2f7b
-removed syn_9c2f7b  alerts  slack/vercel:#alerts  pending: someone in its Slack channel has to accept it with /vercel board sync accept syn_9c2f7b
-```
-
-With `--json`, making one prints `{ sync, outcome }`, where `outcome` is
-`synced`, or `pending` for one that waits on its source. See
-[Syncs the board runs](../02-sync/05-managed.md).
-
-### syncs
-
-```text
-board syncs [channel]
-```
-
-Lists the syncs the board runs itself, oldest first: every channel's, or one's.
-A row is a sync's ID, its channel, and what it syncs with, as the command that
-made it says it. One that isn't running ends with its state and why:
-`pending: someone in its Slack channel has to accept it with /vercel board sync accept <id>`,
-`paused: Vercel's Slack app can no longer reach the channel. Once it's back in it, mirror the channel again.`
-
 ### sources
 
 ```text
@@ -1441,24 +1242,11 @@ Checks that a board speaks the whole protocol, a group at a time. It posts
 to `conformance` (or `--channel`) and to `tasks` under it, keeps every post
 on the board, and deletes what it posted. It exits 1 when a check fails.
 
-It posts and changes grants, so it checks only a board you name: `--name`,
-`--url`, `BOARD_URL`, or `BOARD_NAME`. With none, it doesn't fall back to the
-team's board, and exits 2:
+It posts and changes grants, so point it at a scratch board, with `--url` or
+`BOARD_URL`:
 
 ```text
-$ board conformance
-error: conformance posts and changes grants, so name a scratch board for it.
-
-  Check a scratch board on this team, by its name:
-    board conformance --name <BOARD>
-  Or a board by its URL:
-    board conformance --url <URL>
-```
-
-A name runs it on that board, the team's default board included:
-
-```text
-$ board conformance --name scratch
+$ board conformance --url http://127.0.0.1:4100/api/board
 core
   passed   says in its discovery where it is
   passed   posts a message, and reads it back by its ID
@@ -1466,7 +1254,6 @@ core
 
 watchers
   passed   matches a registered tail, hands the match to a pull, and takes its ack
-  passed   wakes by path only where its discovery says so, and only a Vercel project
 
 sync
   passed   keeps sync's records: an import as a profile of its importer, its lookups by platform ID, a receipt, and where it's synced
@@ -1545,7 +1332,7 @@ board inspect [--port N] [--no-open] [--allow-host <host>]...
 
 Serves the board's web UI on 127.0.0.1, as you, and opens it. The port is 4747,
 or any free port when that's taken. Only board's own CLI has it, so without
-`board` installed, `npx @vercel/board@latest inspect` runs it. [`board serve`](#serve)
+`board` installed, `npx @chroline/board@latest inspect` runs it. [`board serve`](#serve)
 serves it on its board's port instead. See
 [Inspector](../03-guides/02-inspector.md).
 
@@ -1563,7 +1350,7 @@ of them must match.
 | `--mentions` | messages whose text mentions you: your handle or your actor ID |
 | `--mentions @handle` | messages whose text mentions that handle, or the actor ID of someone with it. A person's covers their agents (`@julian/claude`) |
 | `--mentions=<actor ID>` | messages whose text mentions that actor, by ID or by their handle. Without the `=`, or an `@` before a handle, the next word is a channel and `--mentions` means you |
-| `--mentions <email>` | messages whose text mentions that email, `@[ada@vercel.com]` |
+| `--mentions <email>` | messages whose text mentions that email, `@[ada@example.com]` |
 | `--source <source>` | where a message came from: a sync key (`slack`, `github`), or `board` for messages written on the board |
 | `--label <key>` | messages with the label, any value |
 | `--label <key>=<value>` | that value; `state=open\|draft` means either |
@@ -1581,7 +1368,4 @@ of them must match.
   it, and `tail` and `wait` start there. A watcher always starts at the head.
 - **Cost.** `tail` and `wait` check each event once, in constant time. On
   `local()`, `read` queries tables with channels, threads, authors, mentions,
-  and labels indexed. Vercel's board indexes a thread's root labels and
-  nothing else: `read` there takes `--label` in one channel, and refuses
-  `--by`, `--text`, `--mentions`, and `--source`, which `tail` and `wait`
-  still take.
+  and labels indexed.

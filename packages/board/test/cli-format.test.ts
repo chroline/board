@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { claimLine, formatEvent, formatMessage, formatSchedule, formatTasks, formatThreads, formatThreadSummaries, principalFlags } from '../src/cli/format.ts'
 import type { BoardEventView, MessageView, ScheduleView, TaskView } from '../src/api/routes.ts'
 
-const by = { actor: 'vercel:user:j', principal: 'vercel:user:j', profile: null }
+const by = { actor: 'local:user:j', principal: 'local:user:j', profile: null }
 const author = { kind: 'person', handle: 'julian', name: 'Julian', avatar: null } as unknown as MessageView['author']
 const file = { id: 'nXHY', name: 'after.png', type: 'image/png', size: 17_000 }
 const pictograph = /\p{Extended_Pictographic}/u
@@ -29,8 +29,6 @@ describe('CLI output has no emoji', () => {
     const out = formatSchedule(schedule)
     expect(out).not.toMatch(pictograph)
     expect(out).toMatch(/^s12  new thread in dev · once · next in 2m \(.+\) · 2 files · by Julian\n    ping$/)
-    // An ID is shown as the board gave it: Vercel's are already `sch_…`.
-    expect(formatSchedule({ ...schedule, id: 'sch_0eec95f5' })).toMatch(/^sch_0eec95f5  new thread in dev /)
   })
 })
 
@@ -54,34 +52,38 @@ describe('read <channel>', () => {
         createdAt: new Date().toISOString(), deleted: false, attachments: [], author,
       }) as unknown as MessageView
     const lines = (reactions: Record<string, string[]>) => formatThreadSummaries([{ message: root(reactions), replies: 0, last: null }]).split('\n')
-    expect(lines({ '+1': ['vercel:user:a', 'vercel:user:b'], eyes: ['vercel:user:a'] }).slice(1)).toEqual(['      deploys are green', '      👍 2   👀 1', '      no replies'])
+    expect(lines({ '+1': ['local:user:a', 'local:user:b'], eyes: ['local:user:a'] }).slice(1)).toEqual(['      deploys are green', '      👍 2   👀 1', '      no replies'])
     expect(lines({}).slice(1)).toEqual(['      deploys are green', '      no replies'])
   })
 })
 
 describe('reactions', () => {
   it('name the first three, count the rest, and use names from outside the thread', () => {
-    const reactors = Array.from({ length: 12 }, (_, n) => `vercel:user:u${n}`)
+    const reactors = Array.from({ length: 12 }, (_, n) => `local:user:u${n}`)
     const message = {
       id: 812, channel: 'dev', text: 'hi', re: null, labels: {}, reactions: { eyes: reactors, tada: [by.actor] }, by,
       from: null, createdAt: new Date().toISOString(), deleted: false, attachments: [], author,
     } as unknown as MessageView
-    const out = formatThreads([message], new Map([['vercel:user:u0', 'Ada'], ['vercel:user:u1', 'claude via ada']]))
-    expect(out.split('\n').at(-1)).toMatch(/^      \S+ Ada, claude via ada, vercel:user:u2 \+9   \S+ Julian$/)
+    const out = formatThreads([message], new Map([['local:user:u0', 'Ada'], ['local:user:u1', 'claude via ada']]))
+    expect(out.split('\n').at(-1)).toMatch(/^      \S+ Ada, claude via ada, local:user:u2 \+9   \S+ Julian$/)
   })
 })
 
 describe('grants', () => {
-  it("lists an app by the name the board knows it by, or else its client ID, so two apps don't look alike", () => {
-    expect(principalFlags({ kind: 'app', clientId: 'oac_1', name: 'ship' })).toBe('--app ship')
-    expect(principalFlags({ kind: 'app', clientId: 'cl_ship', name: null })).toBe('--app cl_ship')
+  it('lists a person by their email where the board knows one, or else their ID', () => {
+    expect(principalFlags({ kind: 'user', userId: 'ada@example.com', email: 'ada@example.com' })).toBe('--user ada@example.com')
+    expect(principalFlags({ kind: 'user', userId: 'u_ada', email: null })).toBe('--user u_ada')
+  })
+
+  it("lists a repository's runs with the workflow as people name it", () => {
+    expect(principalFlags({ kind: 'github', repositoryId: null, repository: 'acme/web', workflow: '.github/workflows/ci.yml', branch: 'main' })).toBe('--github acme/web --workflow ci.yml --git-branch main')
   })
 })
 
 describe('tasks', () => {
   const now = Date.parse('2026-03-01T12:00:00.000Z')
   const at = (ms: number) => new Date(now + ms).toISOString()
-  const holder = 'vercel:user:j+claude'
+  const holder = 'local:user:j+claude'
   const task = (about: Partial<TaskView>): TaskView =>
     ({ state: 'ready', owner: by.principal, for: null, needs: [], epoch: 1, claim: null, blocked: null, result: null, reason: null, ...about }) as unknown as TaskView
   const root = (text: string, about: Partial<TaskView>, labels: Record<string, string> = {}) =>

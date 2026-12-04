@@ -9,10 +9,8 @@ import {
   verifiedIssuers,
   hostPrincipal,
   namesByLogin,
-  VERCEL_ISSUER,
   verifiesTokens,
   type Authenticate,
-  type AuthenticateContext,
   type CallerRequest,
   type HostPrincipal,
   type Known,
@@ -21,7 +19,6 @@ import {
 } from './auth.ts'
 import type { Identity, Trust } from './backend.ts'
 import { HttpError, RejectedError, unauthorized } from './errors.ts'
-import type { ProjectIdentity } from './identity.ts'
 
 /** What decides a channel for a principal: the winning pattern and level, the grants there or the rule, and what they give. */
 export type Decided = { pattern: string | null; over: string[]; level: Level | null; grants: StoredGrant[]; permissions: Permission[] }
@@ -29,25 +26,22 @@ export type Decided = { pattern: string | null; over: string[]; level: Level | n
 /** Who may use a board, and what they may do: `board()`'s options for it. */
 export type PolicyOptions = {
   /**
-   * Who a request is: `oidcTokens()` from `@vercel/board/access` by default, which checks its bearer token
+   * Who a request is: `oidcTokens()` from `@chroline/board/access` by default, which checks its bearer token
    * for the board's URL (pass it `local` for `board serve`'s, or test issuers). Or a host's own
    * verifier, `(request) => ({ id, kind, handle })`: who the request is in the board's ID scheme,
    * from its credential or its headers (a session cookie). It replaces the built-in one, so no
-   * token's audience or the board's own project counts then, unless it calls `oidcTokens()` itself.
-   * Null when it recognizes nothing; to reject, return or throw a `Response`.
+   * token's audience counts then, unless it calls `oidcTokens()` itself. Null when it recognizes
+   * nothing; to reject, return or throw a `Response`.
    *
-   * What a principal may do isn't its to say: people, and the board's own deployments in its
-   * environment, may do everything, and anyone else what the board's grants give.
+   * What a principal may do isn't its to say: people are always let in, and the board's grants
+   * say what each principal may do.
    */
   authenticate?: Authenticate
 }
 
-/** What a build of board finds in its environment for a board's policy: Node's verifies OIDC tokens and reads the board's Vercel project. */
+/** What a build of board finds in its environment for a board's policy: Node's verifies OIDC tokens. */
 export type Serving = {
   oidcTokens(): Authenticate
-  ownProjectId(): Promise<string | null>
-  ownTeamId(): Promise<string | null>
-  discoveryIdentity(headers: Headers | null): Promise<ProjectIdentity>
 }
 
 /** board()'s policy: who each request is, and what principals may do, now and at every send and match. */
@@ -56,29 +50,10 @@ export type Policy = ReturnType<typeof createPolicy>
 /**
  * The policy a board's options say: verifying requests, and what they and the principals its
  * backend stores may do. `keeps`: the backend keeps the board, so it serves requests; one that
- * uses another board's answers only wake-ups and webhooks on Vercel's, and nothing at `BOARD_URL`.
+ * uses another board's (at `BOARD_URL`) serves none of the protocol.
  */
 export function createPolicy(options: PolicyOptions, keeps: boolean, serving: (() => Promise<Serving>) | null, trust: Trust | null = null) {
   const grants = trust ? () => trust.grants() : null
-
-  /** The board's own Vercel project and team, from the environment, asked once. */
-  let own: Promise<{ id: string | null; teamId: string | null }> | null = null
-  const project = () =>
-    (own ??= (async () => {
-      if (!serving) return { id: null, teamId: null }
-      const found = await serving()
-      const [id, teamId] = await Promise.all([found.ownProjectId(), found.ownTeamId()])
-      return { id, teamId }
-    })()).catch((error: unknown) => {
-      own = null
-      throw error
-    })
-
-  /** What discovery says the board's project is, as a request shows it: clients mint tokens with it. */
-  async function discoveryIdentity(headers: Headers): Promise<ProjectIdentity> {
-    if (!serving) return { projectId: null, teamId: null }
-    return (await serving()).discoveryIdentity(headers)
-  }
 
   let tokens: Promise<Authenticate> | null = null
   /** The verifier: `authenticate`, or `oidcTokens()` where this build has it. */
@@ -91,19 +66,19 @@ export function createPolicy(options: PolicyOptions, keeps: boolean, serving: ((
 
   // What callers may do: requests, and stored principals. A board whose verifier is the built-in one
   // alone takes no host's principals.
-  const authority = createAuthority({ project, hosts: options.authenticate !== undefined && !verifiesTokens(options.authenticate), grants })
+  const authority = createAuthority({ hosts: options.authenticate !== undefined && !verifiesTokens(options.authenticate), grants })
   /** One for every request, so a verifier keeps what it built: its issuers change only when grants name new ones. */
-  const context: { project: AuthenticateContext['project']; issuers: readonly string[] } = { project, issuers: [] }
+  const context: { issuers: readonly string[] } = { issuers: [] }
 
   /**
    * Trusts the issuers grants name, before a token from one is verified: only for a token from an
-   * issuer neither Vercel nor GitHub is, so most requests read no grants for it.
+   * issuer other than GitHub's, so most requests read no grants for it.
    */
   async function learnIssuers(credential: string) {
     if (!grants) return
     const iss = issuerOf(credential)
     // A grant's issuer is https: a local board's own (`board serve`'s) never is.
-    if (iss === null || !iss.startsWith('https://') || iss === GITHUB_ISSUER || VERCEL_ISSUER.test(iss)) return
+    if (iss === null || !iss.startsWith('https://') || iss === GITHUB_ISSUER) return
     const issuers = verifiedIssuers([], grantIssuers(await grants()))
     if (issuers.join('\n') !== context.issuers.join('\n')) context.issuers = issuers
   }
@@ -186,8 +161,6 @@ export function createPolicy(options: PolicyOptions, keeps: boolean, serving: ((
     open: keeps,
     /** Whether the verifier names people by their logins, so a grant here names a user by one. */
     logins: options.authenticate !== undefined && namesByLogin(options.authenticate),
-    project,
-    discoveryIdentity,
     /**
      * Who a request is, and what it may do now: verified, under the rules, with the profile it
      * claims. Each call works its access out again; its principal is verified once per credential

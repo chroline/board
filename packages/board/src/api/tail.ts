@@ -6,14 +6,14 @@ import { Filters } from './routes.ts'
 export const FILTER_FLAGS = { re: options.re, by: options.by, mentions: options.mentions, label: options.label, source: options.source, text: options.text }
 
 /**
- * What `--mentions` takes as its value when it's the next word: `@ada`, `ada@vercel.com`, or `me`.
+ * What `--mentions` takes as its value when it's the next word: `@ada`, `ada@example.com`, or `me`.
  * A channel never has an `@`, and a flag (`--text=a@b`) is never the value.
  */
 export const mentionValue = (word: string | undefined) => word !== undefined && !word.startsWith('-') && (word === 'me' || word.includes('@'))
 
 /**
  * `--mentions` alone means mentions of me; `--mentions @ada`, mentions of ada; `--mentions
- * ada@vercel.com`, of the user with that email. Nothing after `--` is a flag.
+ * ada@example.com`, of the user with that email. Nothing after `--` is a flag.
  */
 export function withMentions(args: readonly string[]): string[] {
   const out: string[] = []

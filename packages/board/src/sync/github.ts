@@ -271,26 +271,17 @@ export type GitHubEvent = z.infer<typeof GitHubEvent>
 
 export type GitHubRepo = SyncUnit<GitHubEvent> | { pulls?: SyncUnit<GitHubEvent>; issues?: SyncUnit<GitHubEvent> }
 export type GitHubOptions = {
-  /**
-   * A Vercel Connect connector (`'github/acme'`): board builds the GitHub adapter.
-   * Or your own Chat SDK adapter.
-   */
-  adapter: Adapter | string
-  /**
-   * The app's bot user ID, so its own comments never echo back. With a connector,
-   * board looks it up from the installation token; set it to skip that call.
-   */
-  botUserId?: number
+  /** Your Chat SDK GitHub adapter, which knows its bot user, so the app's own comments never echo back. */
+  adapter: Adapter
 }
 
 /**
- * Syncs GitHub with the board: `app` is a Vercel Connect connector
- * (`'github/acme'`) or the options, and `sync` is what each event does, both
- * ways, like `repos({ 'acme/www': 'prs' })`. A board thread never opens an
- * issue: GitHub threads start on GitHub.
+ * Syncs GitHub with the board: `app` is the options, and `sync` is what each
+ * event does, both ways, like `repos({ 'acme/www': 'prs' })`. A board thread
+ * never opens an issue: GitHub threads start on GitHub.
  */
-export function github(app: string | GitHubOptions, sync: SyncFn<GitHubEvent>): GitHubProvider {
-  return new GitHubProvider(typeof app === 'string' ? { adapter: app } : app, sync)
+export function github(app: GitHubOptions, sync: SyncFn<GitHubEvent>): GitHubProvider {
+  return new GitHubProvider(app, sync)
 }
 
 /**
@@ -317,31 +308,9 @@ export function repos(map: Record<string, GitHubRepo>): SyncFn<GitHubEvent> {
   return withRoutes(fn, async (channel) => routes.has(channel))
 }
 
-type Detecting = {
-  _botUserId: number | null
-  logger?: { info(message: string, data?: unknown): void; warn(message: string, data?: unknown): void }
-  detectBotUserId(octokit: { graphql?(query: string): Promise<unknown> }): Promise<void>
-}
-
-/**
- * A connector's GitHub adapter, finding its own bot user ID. Chat SDK skips detection
- * with Connect's installation token, since REST's `/user` refuses it, and only learns
- * the ID from the first comment it posts, per instance. GraphQL's `viewer` answers with
- * the app's bot user for the same token.
- */
-function fromConnector(connector: string, _botUserId: number | undefined): Adapter {
-  throw new Error(`Vercel Connect isn't in this fork. Pass a GitHub adapter, not ${connector}.`)
-}
-
 export class GitHubProvider extends ChatSyncProvider<GitHubEvent> {
 
-  constructor(given: GitHubOptions, sync: SyncFn<GitHubEvent>) {
-    const options = {
-      ...given,
-      adapter: typeof given.adapter === 'string'
-        ? fromConnector(given.adapter, given.botUserId)
-        : given.adapter,
-    }
+  constructor(options: GitHubOptions, sync: SyncFn<GitHubEvent>) {
     super({
       platform: 'github',
       adapter: options.adapter,
@@ -410,7 +379,7 @@ export class GitHubProvider extends ChatSyncProvider<GitHubEvent> {
         const line = raw?.line ?? raw?.comment?.line
         return path ? (line ? `${path}:${line}` : path) : null
       },
-      // Chat SDK's GitHub adapter only handles new comments; edits (Vercel updating its deployment comment) and deletes come through here.
+      // Chat SDK's GitHub adapter only handles new comments; edits (a bot updating its status comment) and deletes come through here.
       missed(headers, body) {
         const name = headers.get('x-github-event') ?? ''
         if (name !== 'issue_comment' && name !== 'pull_request_review_comment') return []

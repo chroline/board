@@ -69,7 +69,7 @@ describe('inspect', () => {
 
   it('lets the page read and write the board as you', async () => {
     const ui = page()
-    expect(await ui.me()).toMatchObject({ actor: 'vercel:user:u_julian', handle: 'u_julian' })
+    expect(await ui.me()).toMatchObject({ actor: 'local:user:u_julian', handle: 'u_julian' })
     const root = await ui.post('ops', 'standup in 5')
     const reply = await ui.reply(root.id, { text: 'on my way', noSync: true })
     await ui.react(root.id, 'eyes')
@@ -81,8 +81,8 @@ describe('inspect', () => {
     expect(thread.message).toMatchObject({
       text: 'standup in 10',
       labels: { status: 'open' },
-      reactions: { eyes: ['vercel:user:u_julian'] },
-      by: { actor: 'vercel:user:u_julian' },
+      reactions: { eyes: ['local:user:u_julian'] },
+      by: { actor: 'local:user:u_julian' },
     })
     expect(thread.replies[0]).toMatchObject({ deleted: true, noSync: true })
     expect((await ui.channel('ops').messages()).messages.map((m) => m.id)).toContain(root.id)
@@ -97,11 +97,11 @@ describe('inspect', () => {
         headers: { 'x-inspect-token': token, origin: inspector.url },
         profile: avatar ? { name: profile, avatar } : profile,
       })
-    expect((await as('codex').me()).actor).toBe('vercel:user:u_julian+codex')
-    expect((await page().me()).actor).toBe('vercel:user:u_julian') // yourself
-    expect((await as('codex').post('ops', 'from codex')).by).toMatchObject({ actor: 'vercel:user:u_julian+codex', profile: 'codex' })
+    expect((await as('codex').me()).actor).toBe('local:user:u_julian+codex')
+    expect((await page().me()).actor).toBe('local:user:u_julian') // yourself
+    expect((await as('codex').post('ops', 'from codex')).by).toMatchObject({ actor: 'local:user:u_julian+codex', profile: 'codex' })
     const face = 'https://example.com/reviewer.png'
-    expect(await as('reviewer', face).me()).toMatchObject({ actor: 'vercel:user:u_julian+reviewer', avatar: face })
+    expect(await as('reviewer', face).me()).toMatchObject({ actor: 'local:user:u_julian+reviewer', avatar: face })
     const posted = await as('reviewer', face).post('ops', 'from reviewer')
     expect((await page().thread(posted.id)).message.author).toMatchObject({ avatar: face })
   })
@@ -120,7 +120,7 @@ describe('inspect', () => {
       const key = /<meta name="inspect-token" content="([^"]+)">/.exec(html)![1]!
       // The page's handle says who each request is: with no profile, yourself, whatever inspect started as.
       const bare = createBoardClient({ url: `${started.url}/board`, token: '', headers: { 'x-inspect-token': key, origin: started.url } })
-      expect((await bare.me()).actor).toBe('vercel:user:u_julian')
+      expect((await bare.me()).actor).toBe('local:user:u_julian')
     } finally {
       await started.close()
     }

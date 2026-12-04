@@ -1,10 +1,10 @@
-// What a CLI run that failed says, as data: the CLI renders it, and so can the CLI that runs board's
-// (`vercel board`), in its own layout. The shape is the Vercel CLI's (its guide's "Errors and
-// Warnings" and "Machine Output"), so both say the same thing about the same failure.
+// What a CLI run that failed says, as data: the CLI renders it, and so can a CLI that embeds board's,
+// in its own layout. A failure is a class that fixes the exit code, a `reason` to branch on, a
+// headline, and at most two ways out, so both say the same thing about the same failure.
 
 /**
  * What kind of failure it is, which fixes the exit code: 2 for `usage` and `missing_input`, 130
- * for `canceled`, and 1 for the rest, `timeout` included, as the Vercel CLI's waits exit.
+ * for `canceled`, and 1 for the rest, `timeout` included.
  */
 export type FailureClass =
   | 'usage'
@@ -21,7 +21,7 @@ export type FailureClass =
   | 'canceled'
   | 'unknown'
 
-/** One way out: what to do, and the command that does it, whole (`['board', 'read', 'dev', '--scope', '<TEAM>']`). */
+/** One way out: what to do, and the command that does it, whole (`['board', 'read', 'dev', '--url', '<URL>']`). */
 export type Recovery = { instruction: string; argv?: string[] }
 
 export type Failure = {
@@ -36,7 +36,7 @@ export type Failure = {
   context?: [string, string][]
   /** At most two, likeliest first. */
   next?: Recovery[]
-  /** Blocked before anything happened, until someone gives it what it needs (a team, say). */
+  /** Blocked before anything happened, until someone gives it what it needs (a board's URL, say). */
   actionRequired?: boolean
   /** For programs: what the CLI resolved, and the board's own error (`{ code, message }`) when it answered with one. */
   data?: Record<string, unknown>
@@ -51,7 +51,7 @@ export function exitCode(failure: Pick<Failure, 'class'>): number {
   return 1
 }
 
-/** An argument as a shell reads it back: bare when it's safe, quoted otherwise. A placeholder (`<TEAM>`) stays as it is. */
+/** An argument as a shell reads it back: bare when it's safe, quoted otherwise. A placeholder (`<URL>`) stays as it is. */
 const shellWord = (arg: string): string =>
   /^<[A-Z_]+>$/.test(arg) || /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`
 

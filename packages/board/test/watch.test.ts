@@ -52,13 +52,13 @@ describe('tail expressions', () => {
   })
 
   it('take an email or me after --mentions as its value, as the docs write it, and nothing past --', () => {
-    expect(parseTail('dev --mentions ada@vercel.com')).toEqual({ channel: 'dev', mentions: 'ada@vercel.com' })
-    expect(parseTail('--mentions ada@vercel.com dev')).toEqual({ channel: 'dev', mentions: 'ada@vercel.com' })
+    expect(parseTail('dev --mentions ada@example.com')).toEqual({ channel: 'dev', mentions: 'ada@example.com' })
+    expect(parseTail('--mentions ada@example.com dev')).toEqual({ channel: 'dev', mentions: 'ada@example.com' })
     expect(parseTail('--mentions me dev')).toEqual({ channel: 'dev', mentions: 'me' })
     // A channel after a bare --mentions is still the channel.
     expect(parseTail('--mentions dev')).toEqual({ channel: 'dev', mentions: 'me' })
     expect(parseTail('-- --mentions')).toEqual({ channel: '--mentions' })
-    expect(parseTail('--mentions --text=ada@vercel.com')).toEqual({ mentions: 'me', text: 'ada@vercel.com' })
+    expect(parseTail('--mentions --text=ada@example.com')).toEqual({ mentions: 'me', text: 'ada@example.com' })
   })
 })
 
@@ -134,7 +134,7 @@ describe('watchers', () => {
   it('match authors by handle, with or without the @', async () => {
     const fromAda = recorder('firehose --by @ada')
     const { fetch } = testBoard({ watch: { 'from-ada': fromAda.watcher } })
-    // A Vercel login's handle is its user ID: Ada's is `ada`.
+    // A local user's handle is the sub of their token: Ada's is `ada`.
     const ada = caller(fetch, await personToken('ada'), {})
     const julian = caller(fetch, await personToken(), {})
 

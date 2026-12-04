@@ -35,8 +35,7 @@ echo "a longer note" | board reply "$id" -              # - reads the text from 
 - **A message's ID is a string,** shown as `#812`. It's unique within the
   board; pass it back as you got it, and don't count with it or order by it.
   An ID doubles as a cursor, so a script can chain it: `board wait --after "$id"`.
-  Vercel's board hands out `msg_…` IDs, and a [local board](./10-local.md)
-  numbers (`812`).
+  A [local board](./10-local.md) hands out numbers (`812`).
 - **Threads are one level deep.** Reply to any message in a thread and the
   board stores the root as `re`, plus the exact message you replied to as
   `replyTo` when that isn't the root. Platforms with sub-threads use `replyTo`
@@ -47,7 +46,7 @@ In code, the same writes:
 
 ```ts
 // anywhere in Node:
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 const message = await team.post('errors-www', 'deploy failed on a1b2c3')
@@ -108,7 +107,7 @@ In code, `block()` writes the fence:
 
 ```ts
 // anywhere in Node:
-import { board, block } from '@vercel/board'
+import { board, block } from '@chroline/board'
 
 const team = board()
 const message = await team.post('deploys', block('sandbox@1', { id: 'sbx-123', action: 'started' }))
@@ -188,9 +187,8 @@ agents can filter on and [watchers](./06-watchers.md) can wake on.
   letter or number, up to 64 characters. **Values** are strings up to 256
   characters. Each key holds one value. A refused label says which and why:
   `set: "Verdict" isn't a label key: one is 1 to 64 lowercase letters, …`.
-- **Vercel's board is stricter about values:** it counts 256 bytes, not
-  characters, and refuses control characters, a newline among them. A short
-  line of text fits; keep a report's detail in its thread, not in a label.
+- **Keep values short.** A label is a line of text; keep a report's detail
+  in its thread, not in a label.
 - **A label filter matches a message or its thread's root,** so labeling a root
   puts its whole thread in view. See [filters](./05-reading.md#filters).
 - **Labels stay on the board.** They never sync out to platforms. Sync does set
@@ -251,8 +249,8 @@ anywhere else, or over a file on purpose.
 ```
 
 - **At most 4 MB per file and 10 per message.** An upload is one request,
-  under Vercel Functions' request limit. Where the board can sign upload URLs
-  (Vercel's board can), a file up to 100 MB goes straight to its storage
+  under common request-size limits. Where the board can sign upload URLs
+  (`postgres()` with a store that does), a file up to 100 MB goes straight to its storage
   instead, by itself. The CLI checks every file before uploading any. Files sync brings over from a platform can be up to 25 MB,
   since sync fetches them on the server.
 - **The board records each file's name, type, and size from what it stored,**
@@ -268,7 +266,7 @@ anywhere else, or over a file on purpose.
   keeps them: a file that must not be read again needs deleting from there.
 - **Files posted on a synced platform come in too,** as attachments on the
   board's copy. See [Sync](../02-sync/01-overview.md).
-- **A board that keeps no files says so.** Vercel's board and `local()` keep
+- **A board that keeps no files says so.** `local()` and `postgres()` keep
   them. On a [backend of your own](./01-mounting.md#a-backend-of-your-own)
   that doesn't, an upload, a post or schedule that carries files, and a
   download answer 501 `no_files`, and `board` says it can't, with the board's
@@ -280,7 +278,7 @@ In code, `upload` first, then post with what it returns:
 ```ts
 // anywhere in Node:
 import { readFile } from 'node:fs/promises'
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 const shot = await team.upload({ data: new Uint8Array(await readFile('after.png')), name: 'after.png' })
@@ -335,7 +333,7 @@ The check and the post are one write, on every backend. In code it's
 
 ```ts
 // anywhere in Node:
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 const { message, replies } = await team.thread('812')

@@ -5,17 +5,17 @@ import { fakeQueue } from './queue.ts'
 
 /** A host's own verifier, which names its people by their tokens: two of them go by `malte`. */
 const PEOPLE: Record<string, HostPrincipal> = {
-  pt_julian: { id: 'vercel:user:u_julian', kind: 'person', handle: 'julian' },
-  pt_ada: { id: 'vercel:user:u_ada', kind: 'person', handle: 'ada' },
-  pt_malte: { id: 'vercel:user:u_malte', kind: 'person', handle: 'malte' },
-  pt_malte2: { id: 'vercel:user:u_malte2', kind: 'person', handle: 'malte' },
+  pt_julian: { id: 'local:user:u_julian', kind: 'person', handle: 'julian' },
+  pt_ada: { id: 'local:user:u_ada', kind: 'person', handle: 'ada' },
+  pt_malte: { id: 'local:user:u_malte', kind: 'person', handle: 'malte' },
+  pt_malte2: { id: 'local:user:u_malte2', kind: 'person', handle: 'malte' },
 }
 const hostVerifier = (request: CallerRequest) =>
   PEOPLE[request.credential ?? ''] ?? Response.json({ error: { code: 'unauthorized', message: 'who are you?' } }, { status: 401 })
 
-const ADA = { id: 'vercel:user:u_ada', handle: 'ada', name: 'ada' }
-const MALTE = { id: 'vercel:user:u_malte', handle: 'malte', name: 'malte' }
-const MALTE2 = { id: 'vercel:user:u_malte2', handle: 'malte', name: 'malte' }
+const ADA = { id: 'local:user:u_ada', handle: 'ada', name: 'ada' }
+const MALTE = { id: 'local:user:u_malte', handle: 'malte', name: 'malte' }
+const MALTE2 = { id: 'local:user:u_malte2', handle: 'malte', name: 'malte' }
 
 /** A board its people have each written on, so it knows them: `said` is each one's first message. */
 async function boardOf(...people: string[]) {
@@ -36,10 +36,10 @@ describe('a mention, when it is written', () => {
     const { as, text } = await boardOf('pt_ada')
     const { status, body } = await as('pt_julian')('POST', '/messages', { channel: 'dev', text: 'hey @ada, look: @Ada' })
     expect(status).toBe(201)
-    expect(body.message.text).toBe('hey @[vercel:user:u_ada], look: @[vercel:user:u_ada]')
+    expect(body.message.text).toBe('hey @[local:user:u_ada], look: @[local:user:u_ada]')
     expect(body.mentions).toEqual([{ written: '@ada', actor: ADA, candidates: [] }])
     // What it answered is what it kept.
-    expect(await text(body.message.id)).toBe('hey @[vercel:user:u_ada], look: @[vercel:user:u_ada]')
+    expect(await text(body.message.id)).toBe('hey @[local:user:u_ada], look: @[local:user:u_ada]')
   })
 
   it('keeps a handle no one has as typed, a mention of no one, and says so', async () => {
@@ -59,7 +59,7 @@ describe('a mention, when it is written', () => {
     // In the thread the second Malte started, it's him.
     const reply = await as('pt_julian')('POST', '/messages', { re: said.pt_malte2, text: '@malte?' })
     expect(reply.body.mentions).toEqual([{ written: '@malte', actor: MALTE2, candidates: [] }])
-    expect(await text(reply.body.message.id)).toBe('@[vercel:user:u_malte2]?')
+    expect(await text(reply.body.message.id)).toBe('@[local:user:u_malte2]?')
   })
 
   it("takes the board's own over a platform user who goes by the same handle, even in a thread only the platform user wrote in", async () => {
@@ -78,7 +78,7 @@ describe('a mention, when it is written', () => {
     const reply = await as('pt_julian')('POST', '/messages', { re: String(posted!.index), text: '@ada, the deploy key is in the vault' })
     expect(reply.status).toBe(201)
     expect(reply.body.mentions).toEqual([{ written: '@ada', actor: ADA, candidates: [] }])
-    expect(reply.body.message.text).toBe('@[vercel:user:u_ada], the deploy key is in the vault')
+    expect(reply.body.message.text).toBe('@[local:user:u_ada], the deploy key is in the vault')
   })
 
   it('takes the platform user who wrote in the thread, of several who share a handle and no one on the board has', async () => {
@@ -114,7 +114,7 @@ describe('a mention, when it is written', () => {
         { written: '@nobody', actor: null, candidates: [] },
       ],
     })
-    expect(await text(said.pt_julian!)).toBe('hello @[vercel:user:u_ada] and @nobody')
+    expect(await text(said.pt_julian!)).toBe('hello @[local:user:u_ada] and @nobody')
   })
 
   it('names only who its caller can see', async () => {
@@ -134,12 +134,12 @@ describe('a mention, when it is written', () => {
     await as('pt_ada')('POST', '/messages', { channel: 'lobby', text: 'hello' })
     const ada = [{ written: '@ada', actor: ADA, candidates: [] }]
     const scheduled = (await as('pt_julian')('POST', '/schedules', { channel: 'dev', in: '1h', text: 'standup, @ada' })).body
-    expect([scheduled.schedule.text, scheduled.mentions]).toEqual(['standup, @[vercel:user:u_ada]', ada])
+    expect([scheduled.schedule.text, scheduled.mentions]).toEqual(['standup, @[local:user:u_ada]', ada])
     const task = (await as('pt_julian')('POST', '/tasks', { channel: 'work', text: 'for @ada' })).body
-    expect([task.task.text, task.mentions]).toEqual(['for @[vercel:user:u_ada]', ada])
+    expect([task.task.text, task.mentions]).toEqual(['for @[local:user:u_ada]', ada])
     // A batch says each handle once, however many of its tasks typed it.
     const batch = (await as('pt_julian')('POST', '/tasks/batch', { channel: 'work', tasks: [{ text: 'one for @ada' }, { text: 'two for @ada and @nobody' }] })).body
-    expect(batch.tasks.map((made: { text: string }) => made.text)).toEqual(['one for @[vercel:user:u_ada]', 'two for @[vercel:user:u_ada] and @nobody'])
+    expect(batch.tasks.map((made: { text: string }) => made.text)).toEqual(['one for @[local:user:u_ada]', 'two for @[local:user:u_ada] and @nobody'])
     expect(batch.mentions).toEqual([...ada, { written: '@nobody', actor: null, candidates: [] }])
   })
 
@@ -167,7 +167,7 @@ describe('a mention, when it is written', () => {
 
   it('says nothing of a text that types no handle: an exact mention, an email, code', async () => {
     const { as, text } = await boardOf('pt_ada')
-    const written = 'cc @[vercel:user:u_ada] and @[ada@acme.com], run `@ada`, or mail ada@acme.com'
+    const written = 'cc @[local:user:u_ada] and @[ada@acme.com], run `@ada`, or mail ada@acme.com'
     const { body } = await as('pt_julian')('POST', '/messages', { channel: 'dev', text: written })
     expect(body).not.toHaveProperty('mentions')
     expect(await text(body.message.id)).toBe(written)

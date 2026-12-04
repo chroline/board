@@ -12,8 +12,6 @@ import { MESSAGE_TEXT_MAX } from '../contract/schemas.ts'
 import { createSlackAdapter } from '@chat-adapter/slack'
 
 import type { SyncFn } from './fn.ts'
-import { deploymentsLayout, type SlackBlock, type SlackText } from './slack-deployments.ts'
-import type { VercelDeployment } from '../contract/bots.ts'
 
 type SlackChannel = { id?: string; name?: string; is_member?: boolean; is_private?: boolean; is_im?: boolean; is_mpim?: boolean; is_ext_shared?: boolean }
 export type SlackClient = {
@@ -46,8 +44,6 @@ export type SlackClient = {
   /** Posts an agent's message under its own name; needs `chat:write.customize` for `username` and `icon_url`. */
   chat?: {
     postMessage(args: SlackPost): Promise<{ ts?: string }>
-    /** Replaces a message's text and layout, for one board laid out itself. */
-    update?(args: { channel: string; ts: string; text: string; blocks: SlackBlock[] }): Promise<unknown>
     /** A message's link, with the workspace's own host and a reply's `thread_ts`. */
     getPermalink?(args: { channel: string; message_ts: string }): Promise<{ permalink?: string }>
   }
@@ -61,7 +57,6 @@ type SlackPost = {
   thread_ts?: string
   text?: string
   markdown_text?: string
-  blocks?: SlackBlock[]
   username?: string
   icon_url?: string
   unfurl_links?: boolean
@@ -192,23 +187,6 @@ export function slackUsername({ name, attribution = '' }: Pick<ProviderSender, '
   }
   return `${cut.trimEnd()}…${attribution}`
 }
-
-/**
- * Text as the adapter gives it to Slack, so the text around a table reads as it does in any
- * message (an emoji by its Slack name): markdown as the adapter posts
- * it, and its older mrkdwn, which a message's notification text is.
- */
-const textOf = (adapter: SlackInternals): SlackText => ({
-  markdown: (markdown) => {
-    const payload = adapter.formatConverter?.toSlackPayload?.call(adapter.formatConverter, { markdown })
-    return payload && 'markdown_text' in payload ? payload.markdown_text : markdown
-  },
-  mrkdwn: (markdown) => adapter.formatConverter?.toResponseUrlText?.call(adapter.formatConverter, { markdown }) ?? markdown,
-})
-
-/** Slack's answers that mean "not this layout", before anything is sent or changed: the message goes out as markdown instead. */
-const LAYOUT_REFUSED = new Set(['invalid_blocks', 'invalid_blocks_format', 'msg_blocks_too_long', 'block_mismatch'])
-const layoutRefused = (error: unknown) => LAYOUT_REFUSED.has((error as { data?: { error?: string } } | null)?.data?.error ?? '')
 
 /** The `**name**: ` a message's text opens with (on a line of its own before a block), taken out when Slack shows the name as the sender. */
 export function withoutLabel(markdown: string, name: string): string {
@@ -439,12 +417,9 @@ export const SlackEvent = eventSchema('slack', 'message')
 export type SlackEvent = z.infer<typeof SlackEvent>
 
 export type SlackOptions = {
-  /**
-   * A Vercel Connect connector (`'slack/acme'`): board builds the Slack adapter
-   * and its Web API client. Or your own Chat SDK adapter.
-   */
-  adapter: Adapter | string
-  /** Not needed with a connector. */
+  /** Your Chat SDK Slack adapter. */
+  adapter: Adapter
+  /** Its Web API client, for an adapter that fetches its bot token per request. */
   client?: () => Promise<SlackClient>
   /**
    * Lets `board sources <key> join` add the app to a public channel, so it can be read on demand
@@ -454,39 +429,22 @@ export type SlackOptions = {
 }
 
 /**
- * Syncs a Slack workspace with the board: `app` is a Vercel Connect connector
- * (`'slack/acme'`) or the options, and `sync` is what each event does, both ways,
- * like `channels({ '#prs': 'prs' })`. Invite the app to each channel it syncs:
+ * Syncs a Slack workspace with the board: `app` is the options, and `sync` is
+ * what each event does, both ways, like `channels({ '#prs': 'prs' })`. Invite the app to each channel it syncs:
  * it never joins one on its own.
  */
-export function slack(app: string | SlackOptions, sync: SyncFn<SlackEvent>): SlackProvider {
-  return new SlackProvider(typeof app === 'string' ? { adapter: app } : app, sync)
+export function slack(app: SlackOptions, sync: SyncFn<SlackEvent>): SlackProvider {
+  return new SlackProvider(app, sync)
 }
 
 /** How many times to look for the message an upload made, about 15 seconds in all. */
 const SHARE_POLLS = 10
 
-type SlackWithTokens = Adapter & { webClient?: SlackClient; withBotToken?<T>(token: string, fn: () => T): T }
-
-/**
- * Slack's client retries 10 times over about 30 minutes by default, which outlives any function:
- * here a call gets 3 more tries. Each still waits out Slack's `Retry-After` (about a minute at
- * most), and `timeout` caps only the request itself, at 30 seconds.
- */
-const SLACK_CLIENT = { retryConfig: { retries: 3, factor: 2, minTimeout: 500, randomize: true }, timeout: 30_000 }
-
-/** A Slack adapter and its client, from one Vercel Connect connector. */
-function fromConnector(connector: string): never {
-  throw new Error(`Vercel Connect isn't in this fork. Pass a Slack adapter, not ${connector}.`)
-}
-
 export class SlackProvider extends ChatSyncProvider<SlackEvent> {
   private readonly web: () => Promise<SlackClient | undefined>
   private scopes: Promise<string[]> | undefined
 
-  constructor(given: SlackOptions, sync: SyncFn<SlackEvent>) {
-    if (typeof given.adapter === 'string') fromConnector(given.adapter)
-    const options = { ...given, adapter: given.adapter as Adapter }
+  constructor(options: SlackOptions, sync: SyncFn<SlackEvent>) {
     let directClient: SlackClient | undefined
     if (!options.client) {
       try {
@@ -647,7 +605,7 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
     const fileIds = (raw: unknown) => ((raw as { uploadedFileIds?: string[] } | null)?.uploadedFileIds ?? []).filter(Boolean)
     // Slack tags each file with its event's team, and the adapter fetches a tagged
     // file with that team's installed token, which a single-workspace app (one bot
-    // token, as Vercel Connect gives it) never stores: "Installation not found".
+    // token, as a token provider gives it) never stores: "Installation not found".
     // Without the tag, the adapter uses its bot token.
     // An app that can also install through OAuth (a client ID) keeps the tag, so
     // each team's files use that team's token.
@@ -946,13 +904,9 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
    * the app, label and all.
    */
   override async post(target: string, kind: ResolvedTarget['kind'], body: ProviderPost): Promise<ProviderDelivery> {
-    const { as, deployments, external, ...given } = body
+    const { as, external, ...given } = body
     const html = withoutHtml(given.markdown)
     const post = { ...given, markdown: external ? withoutBroadcasts(html) : html }
-    if (deployments && !post.files?.length) {
-      const laidOut = await this.postDeployments(target, as, post.markdown, deployments)
-      if (laidOut) return laidOut
-    }
     if (kind === 'channel' && post.files?.length && post.markdown.trim()) {
       const sent = await this.postWithFiles(target, post.markdown, post.files)
       if (sent) return sent
@@ -1012,68 +966,13 @@ export class SlackProvider extends ChatSyncProvider<SlackEvent> {
 
   /** An edit keeps the label out only where the message went out under its author's name. */
   override async edit(thread: string, message: string, body: ProviderPost) {
-    const { as, deployments, external, ...given } = body
+    const { as, external, ...given } = body
     const html = withoutHtml(given.markdown)
     const post = { ...given, markdown: external ? withoutBroadcasts(html) : html }
     // Only an app that may name a message's sender ever sent one under a name.
     const named = as && (await this.web().then((web) => !!web && this.canCustomize(web), () => false)) ? await this.sentAs(thread, message, as) : false
     const edited = named && as ? { ...post, markdown: withoutLabel(post.markdown, as.name) } : post
-    if (deployments && !edited.files && (await this.editDeployments(thread, message, edited.markdown, deployments))) return
     await super.edit(thread, message, edited)
-  }
-
-  /**
-   * Vercel's deployment comment goes out with its deployments as the table Vercel posts on a
-   * pull request, the text around them as markdown, under its author's name where the app may
-   * set one. Null, with nothing sent, when board has no client to post with, the markdown isn't
-   * one board can lay out, or Slack won't take the layout: it goes out as markdown, a line each.
-   */
-  private async postDeployments(target: string, as: ProviderSender | undefined, markdown: string, deployments: VercelDeployment[]): Promise<ProviderDelivery | null> {
-    if (!deploymentsLayout(markdown, deployments)) return null
-    const adapter = (await this.ready()) as SlackInternals
-    const web = await this.web().catch(() => undefined)
-    if (!web?.chat) return null
-    const username = as ? slackUsername(as) : null
-    const named = as && username !== null && (await this.canCustomize(web)) ? { username, icon: slackIcon(as.avatar), name: as.name } : null
-    const threadId = this.toChat(target)
-    const { channel, threadTs } = adapter.decodeThreadId(threadId)
-    const message = { markdown: named ? withoutLabel(markdown, named.name) : markdown }
-    const layout = deploymentsLayout(message.markdown, deployments, textOf(adapter))
-    if (!layout) return null
-    const sent = await web.chat
-      .postMessage({
-        channel,
-        ...(threadTs ? { thread_ts: threadTs } : {}),
-        ...layout,
-        unfurl_links: false,
-        unfurl_media: false,
-        ...(named ? { username: named.username, ...(named.icon ? { icon_url: named.icon } : {}) } : {}),
-      })
-      .catch((error: unknown) => {
-        if (layoutRefused(error)) return null
-        throw error
-      })
-    if (!sent) return null
-    if (!sent.ts) throw new Error('slack: chat.postMessage returned no ts')
-    return { thread: this.toNative(`${adapter.name}:${channel}:${threadTs || sent.ts}`), message: sent.ts }
-  }
-
-  /** An edit to that comment: its text and table, replaced. False, with nothing changed, where a post would be null, or board's client can't edit. */
-  private async editDeployments(thread: string, message: string, markdown: string, deployments: VercelDeployment[]): Promise<boolean> {
-    if (!deploymentsLayout(markdown, deployments)) return false
-    const adapter = (await this.ready()) as SlackInternals
-    const web = await this.web().catch(() => undefined)
-    if (!web?.chat?.update) return false
-    const threadId = this.toChat(thread)
-    const layout = deploymentsLayout(markdown, deployments, textOf(adapter))
-    if (!layout) return false
-    try {
-      await web.chat.update({ channel: adapter.decodeThreadId(threadId).channel, ts: message, ...layout })
-    } catch (error) {
-      if (layoutRefused(error)) return false
-      throw error
-    }
-    return true
   }
 
   private async postNamed(target: string, as: ProviderSender, markdown: string): Promise<ProviderDelivery | null> {

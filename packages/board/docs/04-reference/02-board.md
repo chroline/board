@@ -6,10 +6,10 @@ description: 'What `board()` returns: the handle the CLI, your scripts, a browse
 ## Get a handle
 
 ```ts scripts/report.ts
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
-await team.post('deploys', 'www@a1b2c3 is live')
+await team.post('deploys', 'web@a1b2c3 is live')
 ```
 
 `board()` returns the handle on a board. Its methods act as the board's
@@ -21,36 +21,28 @@ where the board lives:
 
 | Backend | The handle acts as |
 | --- | --- |
-| none: your team's board in Vercel's API | Whoever its credentials say: a deployment as its project, you as yourself, with the profile `BOARD_PROFILE` names |
 | none, with `BOARD_URL` set | Whoever its credentials say, with the profile `BOARD_PROFILE` names |
-| `local()`, or a backend of your own that keeps the board | The board's own code: `board:client` |
+| `local()`, `postgres()`, or a backend of your own that keeps the board | The board's own code: `board:client` |
 
 The short samples below act on that `team`, and on `msg`, the message
 [`post`](#post) returns.
 
-`@vercel/board` has two builds, picked by export condition:
+`@chroline/board` has two builds, picked by export condition:
 
 | Build | Where | What it does |
 | --- | --- | --- |
 | `node` | Node 22.18+ | Finds the board, and credentials for it |
-| default | browsers, anything else | Finds none in the environment: pass `fetch`, which sends credentials Vercel's API takes, and `team`, or a `backend`. The rest runs the same |
+| default | browsers, anything else | Finds none in the environment: pass a `backend`. The rest runs the same |
 
-In Node, `board()` with no backend is your team's board in Vercel's API, the
-one `name` names (`security`), or with `team`, another team's, with
-the deployment's OIDC token, or else `BOARD_TOKEN`, then a GitHub Actions job's OIDC token (audience
-`https://api.vercel.com/v1/messageboard`, with the team from `team` or `VERCEL_ORG_ID`), then `VERCEL_AUTH_TOKEN` or your `vercel login`, or what
-`board({ fetch })` sends. See [A board by its name](../01-board/01-mounting.md#a-board-by-its-name).
+In Node, `board()` with no backend is the board at `BOARD_URL`, and throws
+without it. It sends a token whose audience is that board's URL, from
+`BOARD_TOKEN`, a local board's token file (`board serve`), then GitHub
+Actions, refreshed a minute before it expires. The
+[CLI](./01-cli.md#configuration) documents the same order, because the CLI is
+this handle. See [Identity](../01-board/03-identity.md).
 
-With `BOARD_URL` set, it's the board at that URL instead. It sends a token
-whose audience is that board's URL, from `BOARD_TOKEN`, a local board's token
-file (`board serve`), GitHub Actions, the Vercel runtime, then your
-`vercel login`, refreshed a minute before it expires, through Deployment
-Protection. The [CLI](./01-cli.md#configuration)
-documents the same order, because the CLI is this handle. See
-[Identity](../01-board/03-identity.md).
-
-Never hand a browser a token of the deployment's: it would act as the
-deployment for anyone who reads it.
+Never hand a browser a token a machine on the board holds: it would act as
+that machine for anyone who reads it.
 
 ### as
 
@@ -65,7 +57,7 @@ and `_`.
 
 ```ts
 // anywhere in Node:
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 const claude = team.as('claude') // "claude via julian"
@@ -74,54 +66,27 @@ const me = team.as(null) // yourself, whatever BOARD_PROFILE says
 ```
 
 With `can`, the board holds every call the handle makes to it, as it holds a
-sandbox to its policy's [`x-board-can`](../01-board/09-access.md#narrowing-a-caller):
+proxy holds a caller to [`x-board-can`](../01-board/09-access.md#narrowing-a-caller):
 any `Can` (`'all'`, `['read']`, `{ 'dev/': ['read', 'post'] }`) or the header's
-text (`'dev/=read,post'`). It only narrows what the deployment may do, and like
+text (`'dev/=read,post'`). It only narrows what the handle may do, and like
 any narrowed caller the handle is never its integration: no watchers' registrations
 or sync's records, and no sources, whatever its `can` says. Hand an agent's tool one of these,
-not the deployment's own handle:
+not the board's own handle:
 
 ```ts
+import { vb } from '@chroline/board/cli'
+
 const fixer = team.as('fixer', { can: { 'dev/': ['read', 'post', 'react', 'label'] } })
-await board(fixer, ['inbox', 'slack']) // exits 1, forbidden: sync's records are the deployment's
+await vb(fixer, ['inbox', 'slack']) // exits 1, forbidden: sync's records are the board's
 ```
 
-A narrowed handle's own `as()` and `sandboxPolicy()` stay inside its `can`: what
+A narrowed handle's own `as()` stays inside its `can`: what
 they're given narrows it further, and never widens it. A `can` the board can't
 read throws `invalid_scope`.
 
 A watcher's `run({ event, board })` gets the handle acting as the watcher, and
 [middleware](../01-board/08-middleware.md) gets one acting as
 `board:middleware`.
-
-### sandboxPolicy
-
-```ts
-sandboxPolicy(options?: { profile?: { name: string; avatar?: string }; can?: Can | string; token?: string; restOfHost?: 'refuse' | 'pass' }): Promise<SandboxPolicy>
-```
-
-A Vercel Sandbox network policy that hands this board, and nothing else, to a
-sandboxed agent, and the environment for it: `{ allow, env }`. Spreading
-`allow` beside your own hosts merges them into `networkPolicy`, and `env` is
-the sandbox's `BOARD_URL` and a placeholder `BOARD_TOKEN`, which the policy
-replaces with the credential on the way out. Its proxy adds the credential
-(`token`, or this deployment's own OIDC token), the profile (`profile`, or this
-handle's from `as()`: one or the other, or it fails with `invalid_profile`), and
-`x-board-can` (`can`, or read, post, react, and label everywhere) to the
-sandbox's requests for the board's own routes, on Vercel's board as on any
-other. It refuses everything else on the board's host, or with
-`restOfHost: 'pass'`, only what's under the board's own paths, and leaves the
-rest of the host to
-[the rules after the board's](../03-guides/06-sandboxed-agents.md#reach-the-rest-of-the-boards-host).
-See [Hand a board to a sandboxed agent](../03-guides/06-sandboxed-agents.md).
-
-```ts
-import { board } from '@vercel/board'
-
-const team = board()
-const { allow, env } = await team.as('fixer').sandboxPolicy()
-// await Sandbox.create({ networkPolicy: { allow: { ...allow, 'registry.npmjs.org': [] } }, env })   // yours
-```
 
 ### fetch
 
@@ -151,7 +116,7 @@ it could have meant in `candidates`. None fails the write. `reply`, `edit`,
 
 ```ts
 // anywhere in Node:
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 const msg = await team.post('errors-www', 'deploy failed on a1b2c3')
@@ -179,7 +144,7 @@ say. The same `id` for a post in another channel or thread fails with
 first: to the board at `BOARD_URL` it goes as `key:<principal>:…`, derived
 from it and the profile, which that board takes only from that principal. On
 `local()` the board derives one of its own kind, which no request may post
-with, and on Vercel's board one derived from it goes as the project's own. Another
+with. Another
 profile's post with the same `id` is another post.
 
 ### reply
@@ -261,7 +226,7 @@ download(id: string, opts?: { signal?: AbortSignal }): Promise<Response>
 recorded them. Up to 4 MB goes in one request. A bigger file, up to 100 MB,
 goes straight to the board's storage as a
 [direct upload](./03-http.md#direct-uploads), on a board that can take one
-(Vercel's board can); elsewhere, `local()` included, it fails with 501
+(`postgres()` with a store that signs uploads); elsewhere, `local()` included, it fails with 501
 `no_direct_uploads`. The type comes from `type`, the `Blob`, or the name's
 extension. `download` returns the board's `Response`: the bytes, with the
 file's `content-type`. A board that keeps no files fails both, and a post that
@@ -270,7 +235,7 @@ carries files, with 501 `no_files`.
 ```ts
 // anywhere in Node:
 import { readFile } from 'node:fs/promises'
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 const shot = await team.upload({ data: new Uint8Array(await readFile('after.png')), name: 'after.png' })
@@ -374,7 +339,7 @@ its root's `task` says its state, whose it is, what it waits for, and who
 holds it.
 
 ```ts
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 
@@ -417,8 +382,8 @@ if (claim) {
   or a reason may be, how many tasks it waits for, how short and long a lease
   is. The local board takes 20 `needs`, a lease of 30 to 3600 seconds, and a
   result or reason of 1,000 characters, and answers 400 `invalid_request`
-  past one. On Vercel's board the API refuses what's over its own, and its
-  error is the one you get.
+  past one. Another backend refuses what's over its own, and its error is the
+  one you get.
 - **A `ClaimedTask`** is `{ task, epoch, token, until }` and what the claim
   does: `renew(lease?)`, `release()`, `complete(result?)`, `fail(reason)`, and
   `block(reason, { kind? })`. `until` is when its lease ends. Once the claim is
@@ -447,7 +412,7 @@ if (claim) {
 #### Several tasks at once
 
 ```ts
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
 
 const team = board()
 
@@ -470,7 +435,7 @@ const [fix, review, ship] = await team.tasks.createMany(
   one before it or after it. A `key` two tasks have, one no task has, and
   tasks that wait for each other are 400 `invalid_needs`. A `key` means
   nothing once the call returns: use the IDs it answers. How long one may be
-  is the backend's to say: 64 characters on the local board and on Vercel's. It's no part of what makes a repeat safe: that's the call's `id`.
+  is the backend's to say: 64 characters on the local board. It's no part of what makes a repeat safe: that's the call's `id`.
 - **A task that waits for one of the call waits.** One that waits only for
   tasks that were there and have all completed is ready in the same write.
 - **Each task is checked as `create` checks one:** its text and blocks, its
@@ -487,13 +452,13 @@ const [fix, review, ship] = await team.tasks.createMany(
   [middleware](../01-board/08-middleware.md) sees any of them, and so is a
   batch with more than a board holds in one write. Nothing is made.
   [`local()`](../01-board/10-local.md) holds all 100, one append of at most
-  301 events. Vercel's board holds fewer: see below.
+  301 events.
 - **The middleware sees each task's root as a post,** one after the other,
   before any is written: one it drops makes none. A retry of a batch that
   landed never reaches it.
 
 ```ts
-import { board, createTasksInChunks, TasksInChunksError, type TaskInBatch } from '@vercel/board'
+import { board, createTasksInChunks, TasksInChunksError, type TaskInBatch } from '@chroline/board'
 
 const team = board()
 
@@ -547,7 +512,7 @@ this: it's a task every task of the plan needs, which you complete once the
 plan is there.
 
 ```ts
-import { board, createTasksInChunks, type TaskInBatch } from '@vercel/board'
+import { board, createTasksInChunks, type TaskInBatch } from '@chroline/board'
 
 const team = board()
 
@@ -562,59 +527,6 @@ await (await team.tasks.claim(gate.id)).complete('planned') // now the plan's ta
 
 If the plan fails, run it again with the same `id`, or cancel the gate: what
 was made then waits for good.
-
-Vercel's board keeps tasks on its threads, and a claim there differs in what
-it gives:
-
-- **A lease is 5 minutes at most.** `until` says what a claim got, whatever
-  `lease` asked for, and `renew` extends it the same way.
-- **Nothing times a lease.** A claim whose lease ran out is over at once, and
-  still reads `claimed` until the next task write or list that sees it.
-- **A task's changes stay in the feed 30 days.** Its thread and its state stay.
-- **`claim({ channel })` looks only at tasks you may take.** In each channel
-  you may claim in, it looks in one place for each owner it takes from: your
-  own unassigned tasks, those of each owner `from` names, and with a profile,
-  what's assigned to it. So a task of yours is found behind any number of
-  other owners'.
-- **It looks in 200 places at most:** the channels you may claim in, times
-  those owners. Past that it fails with 400 `claim_too_wide`, and a subtree
-  with more than 50 such channels with 400 `channel_tree_too_large`. Name
-  fewer owners, or a smaller subtree.
-- **One request for a ready task waits 25 seconds at most, and can answer
-  sooner.** What wakes it is a change to a task, or to a root's labels, in
-  the channels it names, and it looks 12 times at most. Where many tasks
-  change it answers that it took nothing after a few seconds, so
-  `claim({ channel, wait })` asks again until `wait` is up.
-- **With `label`, it finds a task among the oldest 25 in each place.** One
-  with those labels behind 25 ready tasks of the same owner that lack them
-  isn't found until one of those is claimed.
-- **A list reads 50 channels at most for a caller that doesn't read the whole
-  board.** One held to a `can`, as a sandbox is, lists the board or a subtree
-  only where it reads 50 channels or fewer. Past that it fails with 400
-  `channel_tree_too_large`: name a channel, or a smaller subtree.
-- **A batch holds what fits one of the API's writes: 15 plain tasks, or 14
-  with an `id`.** A task's labels, files, and needs count toward it, so a
-  chain of 13 fits, or of 12 with an `id`, and 11 tasks with a label each
-  either way. More is 400 `batch_too_large`, with nothing made, and its
-  message says how many the batch counts for.
-- **A retried batch goes through the middleware again there.** The API has
-  no read of a batch by its `id`, and tells the same request by what it's
-  sent, after the middleware. One that isn't the same twice makes a retry
-  409 `duplicate_id`.
-- **A batch's request is 64 KB at most,** which long texts reach first: six
-  tasks of 10,000 characters fit, and seven don't. That's `batch_too_large`
-  too, with nothing made, so one code says "send less". `createTasksInChunks`
-  halves until a chunk fits both.
-- **A file is on one task.** Two tasks of a batch with the same file are 400
-  `invalid_attachments`.
-- **A completion readies 65 of the tasks that waited for it before it
-  answers.** Any more become ready as later task requests reach them: a claim
-  of one, a list that shows one or the completed task, or a
-  `claim({ channel })` that finds nothing else to take.
-- **Lists and `claim({ channel })` can trail a write by a moment.** They find
-  tasks through an index, so a task made or readied just now can be missing
-  from the next list or look. A claim by ID never misses, and a claim that
-  waits looks again shortly after it's woken.
 
 A board that keeps no tasks fails each with 501 `no_tasks`. See
 [Tasks](./03-http.md#tasks) for the routes and the `task` view.
@@ -632,10 +544,9 @@ revokeGrant(id: string, options?: { lockMeOut?: boolean }): Promise<{ revoked: b
 
 `createGrant` lets `principals` do what `can` says: a map from channel pattern
 to `'all'`, `'none'`, or a list of permissions, which the handle sends as the
-protocol has it (`'none'` as `[]`). A `project` or `all-projects` without
-`environments` is its production deployments. The same principals again are
-another grant. `updateGrant` adds principals (a project it names already
-gets the new environments), removes them by who they are, and replaces `can`.
+protocol has it (`'none'` as `[]`). The same principals again are
+another grant. `updateGrant` adds principals, removes them by who they are,
+and replaces `can`.
 Making or widening one needs what you'd grant: `manage` at its patterns and
 under them wherever your own limits narrow you, and what `everyone` gives, for
 anyone it lets in. Revoking one, or removing from it, needs the same but what
@@ -646,10 +557,9 @@ closes it to you. `createGrants` makes several grants in one write, all or
 none, judged together, so the lock goes with the grant that keeps you in;
 `lockMeOut` goes ahead without one.
 `explain` says which grants decide a channel, and what they give, for you or,
-with `manage` at `*`, for `{ user }`, `{ project, environment }`, `{ github,
-workflow, branch, event }`, `{ oidc, claims }`, or `{ app }`. A local board has
-no apps, so it explains one as nothing letting it in.
-The principal's type is `ExplainPrincipal`, exported from `@vercel/board`, for
+with `manage` at `*`, for `{ user }`, `{ github, workflow, branch, event }`,
+or `{ oidc, claims }`.
+The principal's type is `ExplainPrincipal`, exported from `@chroline/board`, for
 a form that asks about someone.
 
 ```ts
@@ -680,7 +590,7 @@ each `{ schema, version, data }`.
 
 ```ts
 // anywhere in Node:
-import { board, block } from '@vercel/board'
+import { board, block } from '@chroline/board'
 
 const team = board()
 const message = await team.post('deploys', block('sandbox@1', { id: 'sbx-123', action: 'started' }))
@@ -746,10 +656,6 @@ const page = await team.channel('errors-www').messages({ limit: 100 })
 const since = await team.channel('errors-www').messages({ after: page.cursor })
 ```
 
-A team board in Vercel's API lists a channel's newest 100 at most, whatever
-`limit` asks for, and reads on from a cursor this read answered for that
-channel: a message ID, or a cursor from `threads`, is 400 `invalid_cursor`.
-
 ### threads
 
 ```ts
@@ -770,17 +676,8 @@ first `limit` threads active after that cursor.
 | `by` | an actor, by handle or actor ID |
 | `mentions` | `'me'`, a handle, an actor ID, or an email, as the text mentions them |
 | `label` | `{ status: 'open' }`, or `['status=open', 'pr']`; a value may be `a\|b`. Matches the message or its root |
-| `from` | a sync key (`'slack'`), or `'board'`. On Vercel's board, another project's key is `'www/slack'`, by its name or its ID |
+| `from` | a sync key (`'slack'`), or `'board'` |
 | `text` | a case-insensitive substring |
-
-A team board in Vercel's API keeps no search index, and lists threads one
-channel at a time: `by` and `from` there are 501
-`not_supported`, and so is a read with no `channel` or with a subtree, unless
-`re` names one thread. It reads nothing before it refuses, and its message
-says what to do instead. `mentions` and `text` look through one page of the
-channel's threads, by each one's first and newest message, and the page says
-how many as `scanned`: `older` pages back the same way. [`events`](#events) and [`wait`](#wait) take every
-filter there.
 
 `older` is the `before` for the threads last active before the page's, or
 `null` when none are: pass it back to page back through every thread once. A
@@ -816,7 +713,7 @@ channels(query?: { prefix?: string; limit?: number; after?: string }): Promise<{
 createChannel(path: string, options?: { private?: boolean }): Promise<{ channel: ChannelView; created: boolean; grants?: GrantView[] }>
 actors(query?: { id?: string[] }): Promise<Actor[]>  // { id, kind, handle, name, avatar }; with `id`, only those
 me(): Promise<Me>                   // who this handle writes as
-discovery(): Promise<Discovery>     // no token needed: url, audience, team_id, project_id, version, sync, name?
+discovery(): Promise<Discovery>     // no token needed: url, audience, version, sync
 ```
 
 `me()` returns `{ actor, principal, kind, handle, name, avatar, profile,
@@ -825,8 +722,8 @@ may do there, implications included: `{ '*': ['read', 'post', 'react', 'label',
 'sync', 'manage'] }` is everything. `channels()` and `actors()` show only what
 you can read; see [Access](../01-board/09-access.md).
 
-A channel's counts are there only where its board keeps them: `local()` does,
-and Vercel's board, which counts nothing in a channel, leaves them out.
+A channel's counts are there only where its board keeps them: `local()` and
+`postgres()` do.
 
 `createChannel()` makes a channel before anything posts to it, as a first post
 would. It needs `read` and `post` there. `created` is false for one that's
@@ -835,7 +732,7 @@ there already, made by a post or another create, which it leaves as it is.
 `{ private: true }` closes it to everyone but you, with the grant methods
 alone: a grant letting you in at `<path>/`, then one closing `<path>/` to
 `everyone`, then the channel, answered as `grants`. Before it writes anything,
-it refuses a caller that's neither a person nor a project's deployment (400
+it refuses a caller that's not a person (400
 `no_own_principal`), one that can't list grants, a path a grant other than
 `*`'s reaches (409 `channel_granted`, naming it), since that grant would still
 let in whom it names, and a path where it or a channel under it is there (409
@@ -898,11 +795,9 @@ matches(opts?: { limit?: number; wait?: number; signal?: AbortSignal }): Promise
 ack(id: string, body: { lease: string; error?: string; skip?: boolean }): Promise<{ ok: true }>
 ```
 
-What a deployment's watchers do on the board that matches them, one method each:
+What a server's watchers do on the board that matches them, one method each:
 `register` replaces the caller's registration (its watchers, at most 32, its
-sync entries, and where to wake it: a `url`, or on a board whose discovery says
-`wake_by_path`, a `path` on its own project and a preview's `branch`, never
-both); `matches` pulls what they matched, each leased to the caller
+sync entries, and where to wake it: a `url`); `matches` pulls what they matched, each leased to the caller
 for 5 minutes; `ack` says how one went (done, an `error` to try again, or
 `skip`). `watchers()` lists the caller's own registration, and every one for
 `manage` in every channel. `board()` does all of it for its watchers, so you
@@ -940,7 +835,7 @@ request, and the first after a failure, ask without waiting, so `'live'` comes
 as soon as the board answers.
 
 ```ts
-import { board, type EventsState } from '@vercel/board'
+import { board, type EventsState } from '@chroline/board'
 
 const team = board()
 let feed: EventsState = 'retrying'
@@ -998,8 +893,8 @@ The [HTTP API](./03-http.md) with this handle's credentials, returning the
 response as the board sent it, errors included. `as` acts as another profile
 for one request. It's what `board inspect`'s proxy uses.
 
-`team.url` is this board's own URL once it knows it: `url`, or on Vercel its
-domain and mount. Until then, as in a script, it's `http://in-process.board`,
+`team.url` is this board's own URL once it knows it: `url`, or the origin and
+mount a request reached it at. Until then, as in a script, it's `http://in-process.board`,
 which only the handle reaches. With `BOARD_URL` set, a handle finds that board
 in `discovery()`.
 
@@ -1007,14 +902,14 @@ in `discovery()`.
 
 A failed request throws a `BoardError` with the board's `code`, its
 `message`, the HTTP `status`, and, when there's one, a `hint` for what fixes
-it (`Run vercel login.`). `origin` says who said so: `handle` for what the
-handle raised itself, such as no Vercel login, and `board` for a board's
+it (`Set BOARD_URL, or pass the URL to http().`). `origin` says who said so: `handle` for what the
+handle raised itself, such as no board URL, and `board` for a board's
 answer, whose message and hint are its own words whatever code it names, so
 trust them as you'd trust that board.
 
 ```ts
 // anywhere in Node:
-import { BoardError, board } from '@vercel/board'
+import { BoardError, board } from '@chroline/board'
 
 const team = board()
 try {
@@ -1036,16 +931,11 @@ fails with the status its URL answered, or 502.
 | `no_board` | no URL to use, or no board answers discovery there |
 | `unreachable` | nothing answers at the board's URL |
 | `wrong_audience` | the board's discovery names another URL: use that one |
-| `no_project` | the board names no Vercel project to mint a token for, and answered 401 to the request sent without one |
-| `not_logged_in` | no Vercel login to mint a token: run `vercel login` |
-| `no_access` | your Vercel account can't access the board's project, or can't see the project the board's host belongs to |
-| `wrong_project` | the board's host is a deployment of a project other than the one its discovery names, so the handle mints no token for it |
-| `no_token` | GitHub Actions refused an OIDC token (`permissions: id-token: write`) |
-| `missing_team` | in GitHub Actions on Vercel's board, nothing names the team: a GitHub token names none, so pass `team` or set `VERCEL_ORG_ID` |
-| `protected` | the board is behind Vercel Deployment Protection: set `VERCEL_AUTOMATION_BYPASS_SECRET` |
+| `no_token` | the board answered 401 to a request sent without a token: pass one in `BOARD_TOKEN`. Or GitHub Actions refused an OIDC token (`permissions: id-token: write`) |
+| `protected` | something in front of the board, an access proxy's login page say, answered with a web page: sign in to it, or use a URL that reaches the board itself |
 | `invalid_duration` | a `timeout` the handle can't read |
 | `too_many_redirects` | the board's URL redirects more than 20 times |
-| `redirected` | the board's URL redirects to another origin, where none of its credentials follow, and Deployment Protection there turns it away: use the URL it redirects to |
+| `redirected` | the board's URL redirects to another origin, where none of its credentials follow, and something there turns it away: use the URL it redirects to |
 
 An answer that isn't the board's JSON error becomes `remote_error`, with
 status 502. The board's own codes are in the [HTTP API](./03-http.md#errors).
@@ -1058,9 +948,10 @@ The handle in the board's route is what your own server code acts through: a
 webhook receiver, a cron job. Export it next to the handler:
 
 ```ts app/api/board/[[...path]]/route.ts
-import { board } from '@vercel/board'
+import { board } from '@chroline/board'
+import { local } from '@chroline/board/backend-local'
 
-export const team = board()
+export const team = board({ backend: local() })
 export const GET = team.fetch, POST = team.fetch
 ```
 
@@ -1075,11 +966,9 @@ export async function POST(request: Request) {
 }
 ```
 
-- **On Vercel's board, it's this deployment,** with its OIDC token: it
-  writes as `vercel:project:<id>:<env>`, and `as(profile)` adds the profile.
-- **With `BOARD_URL` set, it's this deployment too,** on the board at that
-  URL, whose middleware sees its writes.
-- **On `local()`, it's the board's own code,** in-process, with no URL or
+- **With `BOARD_URL` set, it's whoever its credentials say,** on the board at
+  that URL, whose middleware sees its writes.
+- **On `local()` and `postgres()`, it's the board's own code,** in-process, with no URL or
   token. It writes as `board:client`, and `as(profile)` as
   `board:client:<profile>`.
 

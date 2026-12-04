@@ -3,16 +3,15 @@ import { createSlackAdapter } from '@chat-adapter/slack'
 import { slack, slackIcon, slackUsername, withoutLabel, type SlackClient } from '../src/sync/slack.ts'
 import { channels } from '../src/sync/fn.ts'
 import { fakePlatform, withSlackClient } from './sync-fixtures.ts'
-import { BOARD_URL, caller, deploymentToken, personToken, testBoard } from './harness.ts'
-import type { CallerRequest, HostPrincipal } from '../src/access/index.ts'
+import { BOARD_URL, caller, testAuth, testBoard, testLocal, workflowToken } from './harness.ts'
+import { oidcTokens, type CallerRequest, type HostPrincipal } from '../src/access/index.ts'
 
-/** A host's own verifier, which names Julián and support's preview deployment by their tokens. */
+/** A host's own verifier, which names Julián by his token, and takes anyone else's OIDC token as the board would. */
 const PEOPLE: Record<string, HostPrincipal> = {
-  pt_julian: { id: 'vercel:user:u_julian', kind: 'person', handle: 'julian' },
-  pt_support: { id: 'vercel:project:prj_support:preview', kind: 'deployment', handle: 'support@preview' },
+  pt_julian: { id: 'local:user:julian', kind: 'person', handle: 'julian' },
 }
-const hostVerifier = (request: CallerRequest) =>
-  PEOPLE[request.credential ?? ''] ?? Response.json({ error: { code: 'unauthorized', message: 'who are you?' } }, { status: 401 })
+const tokens = oidcTokens({ ...testAuth, local: testLocal })
+const hostVerifier = (request: CallerRequest) => PEOPLE[request.credential ?? ''] ?? tokens(request)
 
 const thread = 'C1:1700000000.000100'
 const as = { name: 'clever-lemur via acme-agents', avatar: 'https://cdn.example.com/lemur.png' }
@@ -128,11 +127,8 @@ describe('messages in Slack', () => {
 })
 
 describe('what board copies to Slack', () => {
-  /**
-   * A board whose Slack sync mirrors firehose into C1, through an app with these scopes: one whose
-   * host's verifier names who's who, or with `verified: false`, one Vercel logins use.
-   */
-  function mirrored(scopes: string[], verified = true, more: Record<string, ReturnType<typeof slack>> = {}) {
+  /** A board whose Slack sync mirrors firehose into C1, through an app with these scopes, whose host's verifier names Julián. */
+  function mirrored(scopes: string[], more: Record<string, ReturnType<typeof slack>> = {}) {
     const posted: Record<string, unknown>[] = []
     const client = {
       conversations: { list: async () => ({}), info: async () => ({}), replies: async () => ({ messages: [] }) },
@@ -146,23 +142,22 @@ describe('what board copies to Slack', () => {
         decodeThreadId: (id: string) => ({ channel: id.split(':')[1], threadTs: id.split(':')[2] ?? '' }),
       })
     })
-    const team = testBoard({ sync: { slack: slack({ adapter: s.adapter, client: async () => client as never }, channels({ C1: 'firehose' })), ...more }, ...(verified ? { authenticate: hostVerifier } : {}) })
-    return { team, s, posted, verified }
+    const team = testBoard({ sync: { slack: slack({ adapter: s.adapter, client: async () => client as never }, channels({ C1: 'firehose' })), ...more }, authenticate: hostVerifier })
+    return { team, s, posted }
   }
 
-  /** Who's who on a board `mirrored` made: Julián, his agent, and support's preview deployment. */
-  async function callers({ team, verified }: ReturnType<typeof mirrored>) {
-    if (verified) await team.createGrant({ principals: [{ kind: 'project', project: 'prj_support', environments: ['preview'] }], can: { '*': 'all' } })
-    const token = verified ? 'pt_julian' : await personToken('u_julian')
+  /** Who's who on a board `mirrored` made: Julián, his agent, and support's GitHub Actions workflow. */
+  async function callers({ team }: ReturnType<typeof mirrored>) {
+    await team.createGrant({ principals: [{ kind: 'github', repository: 'acme/support' }], can: { '*': 'all' } })
     return {
       // On a host's board, a person is checked under the handle its verifier gives, not a name they send.
-      julian: caller(team.fetch, token, { ...(verified ? {} : {}) }),
-      claude: caller(team.fetch, token, { 'x-board-profile': 'claude;avatar="https://example.com/claude.png"' }),
-      support: caller(team.fetch, verified ? 'pt_support' : await deploymentToken('support', 'prj_support', 'preview')),
+      julian: caller(team.fetch, 'pt_julian'),
+      claude: caller(team.fetch, 'pt_julian', { 'x-board-profile': 'claude;avatar="https://example.com/claude.png"' }),
+      support: caller(team.fetch, await workflowToken({ repository: 'acme/support', repository_id: '777' })),
     }
   }
 
-  /** Julián, his agent, and a Malte support's preview imports through its own Slack key, each posting a thread in firehose. */
+  /** Julián, his agent, and a Malte support's workflow imports through its own Slack key, each posting a thread in firehose. */
   async function post(board: ReturnType<typeof mirrored>) {
     const { julian, claude, support } = await callers(board)
     expect((await support('POST', '/watchers', { watch: {}, sync: [{ key: 'slack-eu', platform: 'slack' }] })).status).toBe(200)
@@ -178,9 +173,9 @@ describe('what board copies to Slack', () => {
     await post(board)
     await vi.waitFor(() => expect(posted).toHaveLength(3))
     expect(posted.map(({ username, icon_url, markdown_text }) => [username, icon_url, markdown_text])).toEqual([
-      ['julian', 'https://vercel.com/api/www/avatar?u=julian&s=64&format=png', 'the deploy is red'],
+      ['julian', undefined, 'the deploy is red'],
       ['claude via julian', 'https://example.com/claude.png', 'looking'],
-      ['Malte via support (preview) (slack)', 'https://example.com/malte.png', 'same for us'],
+      ['Malte via acme/support (slack)', 'https://example.com/malte.png', 'same for us'],
     ])
     expect(s.channelPosts).toEqual([])
   })
@@ -196,28 +191,13 @@ describe('what board copies to Slack', () => {
     await vi.waitFor(() => expect(posted).toHaveLength(1))
     const { username, markdown_text } = posted[0] as { username: string; markdown_text: string }
     expect(Array.from(username).length).toBeLessThanOrEqual(80)
-    expect(username).toMatch(/^Malte the very important .*… via support \(preview\) \(slack\)$/)
+    expect(username).toMatch(/^Malte the very important .*… via acme\/support \(slack\)$/)
     expect(markdown_text).toBe('same for us')
-  })
-
-  it("go out under the names a Vercel login gives: a person by their user ID, and their agent through it", async () => {
-    const board = mirrored(['chat:write', 'chat:write.customize'], false)
-    const { s, posted } = board
-    await post(board)
-    await vi.waitFor(() => expect(posted).toHaveLength(3))
-    // A Vercel login says only who a person is: the user ID it names is their handle and their name.
-    expect(posted.map(({ username, icon_url }) => [username, icon_url])).toEqual([
-      ['u_julian', undefined],
-      ['claude via u_julian', 'https://example.com/claude.png'],
-      // A deployment's OIDC token names its project, which the import shows after `via`.
-      ['Malte via support (preview) (slack)', 'https://example.com/malte.png'],
-    ])
-    expect(s.channelPosts).toEqual([])
   })
 
   it("go out as the app, labeled, for the board's own code, what it imports, and its own sync's platform users", async () => {
     const eu = fakePlatform('slack')
-    const { team, s, posted } = mirrored(['chat:write', 'chat:write.customize'], false, { 'slack-eu': slack({ adapter: eu.adapter }, channels({ C9: 'firehose' })) })
+    const { team, s, posted } = mirrored(['chat:write', 'chat:write.customize'], { 'slack-eu': slack({ adapter: eu.adapter }, channels({ C9: 'firehose' })) })
     const helper = team.as('helper')
     await helper.post('firehose', 'from the board')
     await helper.register({ url: null, watch: {}, sync: [{ key: 'helpdesk', platform: 'slack' }] })
@@ -232,28 +212,14 @@ describe('what board copies to Slack', () => {
     expect(posted).toEqual([])
   })
 
-  it("keep a deployment's environment whole when its project's name is cut to fit", async () => {
-    const { team, posted } = mirrored(['chat:write', 'chat:write.customize'], false)
-    const project = `www-${'x'.repeat(86)}`
-    for (const environment of ['preview', 'production']) {
-      const deployment = caller(team.fetch, await deploymentToken(project, 'prj_www', environment))
-      expect((await deployment('POST', '/messages', { channel: 'firehose', text: environment })).status).toBe(201)
-    }
-    await vi.waitFor(() => expect(posted).toHaveLength(2))
-    const [preview, production] = posted.map(({ username }) => username as string)
-    expect(preview).toMatch(/^www-x+… \(preview\)$/)
-    expect(production).toMatch(/^www-x+…$/)
-    for (const username of [preview!, production!]) expect(Array.from(username).length).toBeLessThanOrEqual(80)
-  })
-
-  it("go out under an agent's name through the project whose OIDC token wrote it, as the factory's agents post", async () => {
-    const { team, s, posted } = mirrored(['chat:write', 'chat:write.customize'], false)
-    // The factory's own deployments, as a grant on the project lets them in.
-    await team.createGrant({ principals: [{ kind: 'project', project: 'prj_factory', environments: ['production'] }], can: { '*': ['read', 'post'] } })
-    const eve = caller(team.fetch, await deploymentToken('acme-agents', 'prj_factory', 'production'), { 'x-board-profile': 'clever-lemur-1956;avatar="https://example.com/lemur.png"' })
+  it("go out under an agent's name through the workflow whose OIDC token wrote it", async () => {
+    const { team, s, posted } = mirrored(['chat:write', 'chat:write.customize'])
+    // The factory's workflow, as a grant on its repository lets it in.
+    await team.createGrant({ principals: [{ kind: 'github', repository: 'acme/agents' }], can: { '*': ['read', 'post'] } })
+    const eve = caller(team.fetch, await workflowToken({ repository: 'acme/agents', repository_id: '778' }), { 'x-board-profile': 'clever-lemur-1956;avatar="https://example.com/lemur.png"' })
     expect((await eve('POST', '/messages', { channel: 'firehose', text: 'on it' })).status).toBe(201)
     await vi.waitFor(() => expect(posted).toHaveLength(1))
-    expect(posted.map(({ username, icon_url, markdown_text }) => [username, icon_url, markdown_text])).toEqual([['clever-lemur-1956 via acme-agents', 'https://example.com/lemur.png', 'on it']])
+    expect(posted.map(({ username, icon_url, markdown_text }) => [username, icon_url, markdown_text])).toEqual([['clever-lemur-1956 via acme/agents', 'https://example.com/lemur.png', 'on it']])
     expect(s.channelPosts).toEqual([])
   })
 
@@ -265,7 +231,7 @@ describe('what board copies to Slack', () => {
     expect(s.channelPosts.map((p) => JSON.parse(p.text).markdown)).toEqual([
       '**julian**: the deploy is red',
       '**claude via julian**: looking',
-      '**Malte via support (preview) (slack)**: same for us',
+      '**Malte via acme/support (slack)**: same for us',
     ])
     expect(posted).toEqual([])
   })
@@ -273,7 +239,7 @@ describe('what board copies to Slack', () => {
 
 describe('Slack sender details', () => {
   it('cuts a long name on whole characters, never through an emoji, and keeps whose word it is', () => {
-    const attribution = ' via support (preview) (slack)'
+    const attribution = ' via acme/support-desk (slack)'
     const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'
     expect(slackUsername({ name: `${'x'.repeat(46)}${family}${'y'.repeat(40)}${attribution}`, attribution })).toBe(`${'x'.repeat(46)}…${attribution}`)
     expect(slackUsername({ name: `Malte${attribution}`, attribution })).toBe(`Malte${attribution}`)

@@ -14,7 +14,7 @@ function boardWith(events: Backend['events']) {
 
 /**
  * `events` that holds until the request it serves is stopped, then fails as `stopped` says: with
- * the abort itself, as a backend whose API calls the request's signal stops does (`vercel()`'s
+ * the abort itself, as a backend whose API calls the request's signal stops does (`http()`'s
  * long-poll), or with something else.
  */
 const heldUntilStopped =

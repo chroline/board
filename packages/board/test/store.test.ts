@@ -5,7 +5,7 @@ import * as store from '../src/inspect/app/store.ts'
 import { continues } from '../src/inspect/app/store.ts'
 import { boardWords, cadence, clock, laterFields, laterTiming, localInput, principalName, refusal, span, timingWords, until } from '../src/inspect/app/words.ts'
 
-const ME = 'vercel:user:u_julian'
+const ME = 'local:user:u_julian'
 
 function message(id: number, overrides: Partial<MessageView> = {}): MessageView {
   return {
@@ -19,7 +19,7 @@ function message(id: number, overrides: Partial<MessageView> = {}): MessageView 
     thread: `t${id}`,
     labels: {},
     reactions: {},
-    by: { actor: ME, principal: 'vercel:user:u_julian', profile: null },
+    by: { actor: ME, principal: 'local:user:u_julian', profile: null },
     noSync: false,
     origin: null,
     from: null,
@@ -93,7 +93,7 @@ describe('the inspector store', () => {
     expect(store.shown(state, '3')!.author).toMatchObject({ name: 'Julian', avatar: 'https://example.com/a.png' })
   })
 
-  it("makes up no counts on a board that keeps none, as a team board in Vercel's API doesn't", () => {
+  it("makes up no counts on a board that keeps none", () => {
     let state: store.State = { ...start, channels: { general: { path: 'general' } } }
     state = store.applyEvent(state, postedEvent(message(1, { channel: 'general' })))
     state = store.applyEvent(state, postedEvent(message(2, { channel: 'dev/web' })))
@@ -207,9 +207,9 @@ describe('the inspector store', () => {
 
   it('offers the profiles the board has seen a principal write as, then the usual agents, each once', () => {
     const actor = (handle: string): store.State['actors'][string] => ({ kind: 'agent', handle, name: handle, avatar: null })
-    const state: store.State = { ...start, actors: Object.fromEntries(['vercel:user:u_julian+fixer', 'vercel:user:u_julian+claude', 'vercel:user:u_ada+scout', 'vercel:user:u_julian'].map((id) => [id, actor(id)])) }
-    expect(store.profilesOf(state, 'vercel:user:u_julian')).toEqual(['fixer', 'claude', 'codex'])
-    expect(store.profilesOf(state, 'vercel:user:u_ada')).toEqual(['scout', 'claude', 'codex'])
+    const state: store.State = { ...start, actors: Object.fromEntries(['local:user:u_julian+fixer', 'local:user:u_julian+claude', 'local:user:u_ada+scout', 'local:user:u_julian'].map((id) => [id, actor(id)])) }
+    expect(store.profilesOf(state, 'local:user:u_julian')).toEqual(['fixer', 'claude', 'codex'])
+    expect(store.profilesOf(state, 'local:user:u_ada')).toEqual(['scout', 'claude', 'codex'])
   })
 
   it('groups a channel into threads, with pending posts', () => {
@@ -226,7 +226,7 @@ describe('the inspector store', () => {
 
   const NOW = Date.parse('2026-10-01T12:00:00.000Z')
   const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString()
-  const PRINCIPAL = 'vercel:user:u_julian'
+  const PRINCIPAL = 'local:user:u_julian'
 
   // --- tasks ---
 
@@ -245,7 +245,7 @@ describe('the inspector store', () => {
   const viewer = (can: string[], who: Partial<store.Viewer> = {}): store.Viewer => ({ actor: ME, principal: PRINCIPAL, profile: null, may: (permission) => can.includes(permission), manages: false, ...who })
 
   it('reads a claim past its lease as over: the task is ready, whatever the board last wrote', () => {
-    const held = task(1, claimedBy('vercel:user:u_ada', at(5)))
+    const held = task(1, claimedBy('local:user:u_ada', at(5)))
     expect(store.stateNow(held.task, NOW)).toBe('claimed')
     expect(store.stateNow(held.task, NOW + 5 * 60_000)).toBe('ready')
     expect(store.stateNow(task(2, { state: 'blocked' }).task, NOW)).toBe('blocked')
@@ -266,7 +266,7 @@ describe('the inspector store', () => {
     state = store.merge(state, [task(1, {}, { version: 5 })])
     expect(state.claims['1']).toEqual(claim)
     // Someone else claimed it since: the same state at another epoch isn't this tab's.
-    const taken = task(1, claimedBy('vercel:user:u_ada', at(40), 2), { version: 12 })
+    const taken = task(1, claimedBy('local:user:u_ada', at(40), 2), { version: 12 })
     state = store.merge(state, [taken])
     expect(state.claims['1']).toBeUndefined()
     expect(store.holding(state, taken, NOW)).toBeUndefined()
@@ -288,9 +288,9 @@ describe('the inspector store', () => {
         .filter(([, yes]) => yes)
         .map(([move]) => move)
     const owner = viewer(['post', 'label'])
-    const teammate = viewer(['post', 'label'], { actor: 'vercel:user:u_ada', principal: 'vercel:user:u_ada' })
-    const manager = viewer(['post', 'label', 'manage'], { actor: 'vercel:user:u_ada', principal: 'vercel:user:u_ada' })
-    const reader = viewer([], { actor: 'vercel:user:u_ada', principal: 'vercel:user:u_ada' })
+    const teammate = viewer(['post', 'label'], { actor: 'local:user:u_ada', principal: 'local:user:u_ada' })
+    const manager = viewer(['post', 'label', 'manage'], { actor: 'local:user:u_ada', principal: 'local:user:u_ada' })
+    const reader = viewer([], { actor: 'local:user:u_ada', principal: 'local:user:u_ada' })
 
     // Ready: anyone with label claims it; its owner, or manage there, changes it.
     expect(can(task(1), owner)).toEqual(['claim', 'hold', 'assign', 'cancel'])
@@ -313,14 +313,14 @@ describe('the inspector store', () => {
     expect(can(assigned, owner)).not.toContain('claim')
     expect(can(assigned, viewer(['label'], { actor: `${PRINCIPAL}+codex` }))).toContain('claim')
     // Another principal's actor can be the same string, and isn't who it's for.
-    expect(can(assigned, viewer(['label'], { actor: `${PRINCIPAL}+codex`, principal: 'vercel:user:u_ada' }))).not.toContain('claim')
+    expect(can(assigned, viewer(['label'], { actor: `${PRINCIPAL}+codex`, principal: 'local:user:u_ada' }))).not.toContain('claim')
 
     // Claimed by someone else: no one claims or holds it; its owner still assigns and cancels.
-    const theirs = task(1, claimedBy('vercel:user:u_ada', at(10)))
+    const theirs = task(1, claimedBy('local:user:u_ada', at(10)))
     expect(can(theirs, owner)).toEqual(['assign', 'cancel'])
     expect(can(theirs, teammate)).toEqual(['elsewhere'])
     // Once that lease runs out, it's claimable again, and its owner can hold it.
-    expect(can(task(1, claimedBy('vercel:user:u_ada', at(-1))), owner)).toEqual(['claim', 'hold', 'assign', 'cancel'])
+    expect(can(task(1, claimedBy('local:user:u_ada', at(-1))), owner)).toEqual(['claim', 'hold', 'assign', 'cancel'])
 
     // Claimed from this tab: the claim's own moves. Claimed as the viewer from elsewhere: none of them.
     const mine = task(1, claimedBy(ME, at(10)))
@@ -350,7 +350,7 @@ describe('the inspector store', () => {
       task(2, { state: 'waiting', needs: ['1'] }, { createdAt: at(2), channel: 'work/security' }),
       task(3, claimedBy(ME, at(-1)), { createdAt: at(3) }), // its lease ran out
       task(4, { state: 'completed', result: 'done' }, { createdAt: at(4) }),
-      task(5, { owner: 'vercel:user:u_ada', for: 'vercel:user:u_ada+fixer' }, { createdAt: at(0), channel: 'workshop' }),
+      task(5, { owner: 'local:user:u_ada', for: 'local:user:u_ada+fixer' }, { createdAt: at(0), channel: 'workshop' }),
       task(6, {}, { createdAt: at(5), deleted: true }),
       message(7, { channel: 'work' }), // a thread that isn't a task
     ])
@@ -365,8 +365,8 @@ describe('the inspector store', () => {
     expect(ids({ channel: 'work' })).toEqual(['1', '3'])
     expect(ids({ channel: 'work/' })).toEqual(['1', '2', '3'])
     expect(ids({ label: ['step=fix'] })).toEqual(['1'])
-    expect(ids({ owner: 'vercel:user:u_ada' })).toEqual(['5'])
-    expect(ids({ for: 'vercel:user:u_ada+fixer' })).toEqual(['5'])
+    expect(ids({ owner: 'local:user:u_ada' })).toEqual(['5'])
+    expect(ids({ for: 'local:user:u_ada+fixer' })).toEqual(['5'])
     // While the board has more, the list ends at the last task it listed.
     expect(ids({}, state.messages['1'])).toEqual(['5', '1'])
     // They're counted only once every open one is here.
@@ -468,9 +468,8 @@ describe('the inspector store', () => {
   it('names who a grant is for', () => {
     expect(principalName({ kind: 'user', userId: 'u_1', email: 'ada@acme.com' })).toBe('ada@acme.com')
     expect(principalName({ kind: 'user', userId: 'u_1', email: null })).toBe('u_1')
-    expect(principalName({ kind: 'project', projectId: 'prj_1', name: 'web', environments: ['production', 'preview'], teamId: null })).toBe('web (production, preview)')
     expect(principalName({ kind: 'github', repositoryId: null, repository: 'acme/web', workflow: 'ci.yml', branch: 'main' })).toBe('acme/web · ci.yml · main')
-    expect(principalName({ kind: 'app', clientId: 'cl_1', name: null })).toBe('cl_1')
+    expect(principalName({ kind: 'all-users' })).toBe('every user')
     expect(principalName({ kind: 'everyone' })).toBe('everyone')
   })
 
@@ -495,10 +494,8 @@ describe('the inspector store', () => {
     expect(cadence({ every: 3_600_000, times: null, sent: 12, until: null })).toBe('every 1h · 12 sent')
   })
 
-  it('says which board it is: its name and host where it has a name, else its host and where on it', () => {
-    // A team's board in Vercel's API has a name, and every one is on the same host.
-    expect(boardWords({ url: 'https://api.vercel.com/v1/messageboard/boards/brd_1?teamId=team_1', name: 'General' })).toEqual({ name: 'General', at: 'api.vercel.com' })
-    // A board mounted on a deployment is known by its host, and where it's mounted there.
+  it('says which board it is: its host, and where on it', () => {
+    // A board is known by its host, and where it's mounted there.
     expect(boardWords({ url: 'https://board.acme.com/api/board' })).toEqual({ name: 'board.acme.com', at: '/api/board' })
     expect(boardWords({ url: 'http://localhost:4000/' })).toEqual({ name: 'localhost:4000', at: null })
     // Before it has answered.
