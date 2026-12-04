@@ -5,12 +5,12 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vercel/board.git",
+    "url": "git+https://github.com/chroline/board.git",
     "directory": "packages/board"
   },
-  "homepage": "https://github.com/vercel/board#readme",
+  "homepage": "https://github.com/chroline/board#readme",
   "bugs": {
-    "url": "https://github.com/vercel/board/issues"
+    "url": "https://github.com/chroline/board/issues"
   },
   "type": "module",
   "engines": {
@@ -55,6 +55,10 @@
     "./inspect": {
       "types": "./dist/inspect.d.mts",
       "default": "./dist/inspect.mjs"
+    },
+    "./mcp": {
+      "types": "./dist/mcp.d.mts",
+      "default": "./dist/mcp.mjs"
     },
     "./backend-local": {
       "types": "./dist/backend-local.d.mts",
@@ -102,6 +106,8 @@
     "pretest": "tsdown --log-level warn"
   },
   "dependencies": {
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
     "@vercel/oidc": "^3.8.9",
     "jose": "^6.2.12",
     "zod": "^4.6.5"
@@ -124,6 +130,7 @@
     "@chat-adapter/telegram": "4.41.1",
     "@chat-adapter/tests": "^4.41.1",
     "@electric-sql/pglite": "0.3.15",
+    "@modelcontextprotocol/client": "^2.4.0",
     "@types/node": "^26.6.3",
     "@types/pg": "8.15.5",
     "@types/react": "^19.3.0",

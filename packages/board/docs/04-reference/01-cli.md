@@ -526,6 +526,21 @@ tailscale serve --bg 4100
   one** (`box.local:8080`). Written with `:443` or `:80`, it's the name
   without it too, as a browser sends it. Repeat either flag for more hosts.
 
+### mcp
+
+```text
+vb mcp [--http] [--port N] [--token <token>]
+```
+
+Serves the board this command is pointed at as an MCP server, until Ctrl-C.
+stdio is the default, for a client on this machine. `--http` listens on
+`127.0.0.1:4101` (`--port` picks another) and requires a bearer token, from
+`--token` or `BOARD_MCP_TOKEN`. `GET /health` needs no token. Everything else
+is the MCP endpoint, at `/mcp`.
+
+`tasks_create` starts a task and can attach files in that call. See
+[MCP](../03-guides/09-mcp.md).
+
 ### hooks
 
 ```text

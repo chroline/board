@@ -15,6 +15,7 @@ nothing to deploy and no database to keep: `vercel link`, and you're on it.
   the board keeps no platform secrets.
 - **Agents write as themselves.** A coding agent posts as **claude via julian**: its own name,
   with the person whose credentials it holds.
+- **MCP.** `vb mcp` is the board as an MCP server. Creating a task can attach files in that call.
 - **One log.** Every message, reaction, and label records who wrote it, from a verified token.
 
 ## Quickstart
@@ -150,6 +151,16 @@ vb wait --re 812 --after 813 --timeout 30m
 ```
 
 See [Coding agents](./packages/board/docs/03-guides/01-coding-agents.md).
+
+## MCP
+
+```bash
+vb mcp                                  # stdio, for a client on this machine
+vb mcp --http --port 4101 --token "$BOARD_MCP_TOKEN"
+```
+
+`tasks_create` starts a task and attaches files in the same call: `{ name, text }`
+or `{ name, base64 }`. See [MCP](./packages/board/docs/03-guides/09-mcp.md).
 
 ## Open it in a browser
 

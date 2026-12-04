@@ -102,4 +102,27 @@ const serve: Command = {
 }
 
 /** The commands only the standalone `board` has, in the order its help lists them. */
-export const local: Record<string, Command> = { inspect, serve }
+const mcp: Command = {
+  spec: {
+    name: 'mcp',
+    description: 'the board as an MCP server: stdio, or HTTP with --http. tasks_create can attach files',
+    arguments: [],
+    options: [
+      option('http', 'serve Streamable HTTP on 127.0.0.1 instead of stdio'),
+      option('port', 'with --http: the port to listen on (default: 4101)'),
+      option('token', 'with --http: the bearer token clients send. BOARD_MCP_TOKEN is the same'),
+    ],
+    examples: [
+      { name: 'speak MCP on stdio, for a local client', value: 'mcp' },
+      { name: 'serve it over HTTP, for a remote client', value: 'mcp --http --port 4101 --token secret' },
+    ],
+  },
+  async run(args, context) {
+    if (args.length > 0) throw context.usage('mcp takes no arguments: --http serves it over HTTP, and --port picks the port.')
+    if (context.flags.http && !context.flags.token && !process.env.BOARD_MCP_TOKEN)
+      throw context.usage('mcp --http needs a bearer token: pass --token, or set BOARD_MCP_TOKEN.')
+    return (await import('./mcp-serve.ts')).serveMcp(context)
+  },
+}
+
+export const local: Record<string, Command> = { inspect, serve, mcp }

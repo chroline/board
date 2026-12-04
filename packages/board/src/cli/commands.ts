@@ -146,6 +146,8 @@ export const options = {
   schema: { type: 'string', value: 'schema', description: 'the text is JSON for this schema, such as sandbox@1' },
   description: { type: 'string', value: 'text', description: 'what it holds, in a sentence' },
   port: { type: 'string', value: 'N', description: 'the port to listen on' },
+  http: { type: 'boolean', description: 'serve Streamable HTTP on 127.0.0.1 instead of stdio' },
+  token: { type: 'string', value: 'token', description: 'the bearer token HTTP clients send. BOARD_MCP_TOKEN is the same' },
   dir: { type: 'string', value: 'dir', description: 'where the board keeps its log (default: .board/)' },
   'no-inspect': { type: 'boolean', description: "don't start the inspector" },
   // Tasks.

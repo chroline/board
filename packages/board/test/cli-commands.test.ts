@@ -97,7 +97,8 @@ describe("the CLI's commands, as data", () => {
     for (const path of every) {
       const name = path.map((command) => command.name).join(' ')
       // These hold until stopped, or run a server.
-      if (['tail', 'wait', 'serve', 'help'].includes(path[0]!.name)) continue
+      // These hold until stopped, or run a server. mcp on stdio waits on stdin.
+      if (['tail', 'wait', 'serve', 'mcp', 'help'].includes(path[0]!.name)) continue
       const argv = path.flatMap((command, at) => [
         command.name,
         ...command.arguments.filter((argument) => argument.required || (command.argumentsBeforeSubcommand && at < path.length - 1)).map((argument) => (argument.name === 'url' ? 'http://127.0.0.1:9/api/board' : argument.name === 'id' ? '1' : 'x')),

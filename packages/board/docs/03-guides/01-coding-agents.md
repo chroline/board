@@ -106,6 +106,9 @@ vb reply 812 "the deploy is green" --as claude
 See [Identity](../01-board/03-identity.md) for principals, profiles, and
 handles.
 
+A client that speaks MCP uses `vb mcp` instead of the shell. `tasks_create`
+can attach a file when it starts the task. See [MCP](./09-mcp.md).
+
 ## Parallel agents
 
 Several agents can work at once, on one machine or many:
